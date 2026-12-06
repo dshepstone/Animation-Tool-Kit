@@ -111,12 +111,9 @@ class ArcTrailNode(omui.MPxLocatorNode):
 
     def boundingBox(self):
         box = om.MBoundingBox()
-        try:
-            plug = om.MPlug(self.thisMObject(), ArcTrailNode.a_points)
-            for p in om.MFnPointArrayData(plug.asMObject()).array():
-                box.expand(p)
-        except Exception:
-            pass
+        points = _read_points(om.MFnDependencyNode(self.thisMObject()))
+        for p in points or ():
+            box.expand(p)
         if box.width == 0 and box.height == 0 and box.depth == 0:
             box.expand(om.MPoint(-0.5, -0.5, -0.5))
             box.expand(om.MPoint(0.5, 0.5, 0.5))
@@ -150,11 +147,28 @@ class _TrailData(om.MUserData):
 
 
 def _read_array(node, attr, fn_cls):
+    """Copy of an array attribute's value (None when it cannot be read).
+
+    ``MFn*ArrayData.array()`` returns a reference into the data object, which
+    is freed with the MObject ``asMObject()`` returned.  Reading it inline
+    (``fn(plug.asMObject()).array()``) gave an empty point array in Maya
+    2027, so the trail drew nothing and its bounding box stayed a unit cube
+    at the origin.  Keep the data object alive and copy the values out.
+    """
     try:
-        plug = node.findPlug(attr, False)
-        return fn_cls(plug.asMObject()).array()
+        data = node.findPlug(attr, False).asMObject()
+        if data.isNull():
+            return None
+        values = fn_cls(data).array()
+        if fn_cls is om.MFnPointArrayData:
+            return om.MPointArray(values)
+        return list(values)
     except Exception:
         return None
+
+
+def _read_points(node):
+    return _read_array(node, "points", om.MFnPointArrayData)
 
 
 def _read_color(node, attr):

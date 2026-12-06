@@ -28,6 +28,10 @@ import maya.cmds as cmds
 import maya.mel as mel
 import maya.api.OpenMaya as om
 import maya.api.OpenMayaAnim as oma
+try:
+    import maya.api.OpenMayaRender as omr
+except ImportError:                       # batch mode without the renderer
+    omr = None
 
 try:
     from PySide6 import QtCore, QtGui, QtWidgets
@@ -395,6 +399,13 @@ def _write(shape, points, frames, keys):
         om.MFnDoubleArrayData().create(om.MDoubleArray([float(f) for f in frames])))
     node.findPlug("keyFrames", False).setMObject(
         om.MFnDoubleArrayData().create(om.MDoubleArray([float(k) for k in keys])))
+    # The points moved: have Viewport 2.0 re-read the bounding box (else
+    # the trail can be culled as if it were still where it was) and redraw.
+    if omr is not None:
+        try:
+            omr.MRenderer.setGeometryDrawDirty(sel.getDependNode(0), True)
+        except Exception:
+            pass
 
 
 def refresh(trail, settings=None):

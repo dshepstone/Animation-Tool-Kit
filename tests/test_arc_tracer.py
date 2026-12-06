@@ -130,6 +130,13 @@ class WiringTests(unittest.TestCase):
                        "registerDrawOverrideCreator", '"atkArcTrail"'):
             self.assertIn(needed, text)
 
+    def test_plugin_keeps_array_data_alive(self):
+        # MFn*ArrayData.array() references the data object; reading it from
+        # a temporary asMObject() gave an empty trail (nothing drawn).
+        text = (TOOL / "arc_tracer_node.py").read_text(encoding="utf-8")
+        self.assertNotRegex(text, r"ArrayData\([^)]*asMObject\(\)\)\.array\(\)")
+        self.assertIn("om.MPointArray(values)", text)
+
 
 if __name__ == "__main__":
     unittest.main()
