@@ -295,7 +295,33 @@ def _extra_slots():
 
 
 def _is_expanded(tool):
-    return tool["id"] in _extra_slots()
+    return atk_layout.is_expanded(tool, atk_loader.get_layout_settings())
+
+
+def _shown_variants(tool):
+    """Variant buttons on the bar beside *tool*: all of them when it is
+    expanded, only the pinned ones when it is collapsed."""
+    return atk_layout.shown_variants(tool, atk_loader.get_layout_settings())
+
+
+def _is_pinned(tool, variant):
+    return variant["id"] in atk_layout.pinned_ids(tool, atk_loader.get_layout_settings())
+
+
+def _set_variant_pinned(tool_id, variant_id, pinned):
+    """Keep one action button on the bar while its tool is collapsed."""
+    settings = atk_loader.get_layout_settings()
+    pins = settings.setdefault("pinned_variants", {})
+    ids = [v for v in pins.get(tool_id, []) if v != variant_id]
+    if pinned:
+        ids.append(variant_id)
+    pins[tool_id] = ids
+    if pinned:   # a pinned button is never hidden
+        hidden = settings.setdefault("hidden_variants", {})
+        hidden[tool_id] = [v for v in hidden.get(tool_id, []) if v != variant_id]
+    atk_loader.save_layout_settings(settings)
+    atk_settings.refresh_open_dialog()
+    QtCore.QTimer.singleShot(0, rebuild_current)
 
 
 def _set_tool_expanded(tool_id, expanded):
@@ -1318,7 +1344,7 @@ class _FoldPopup(QtWidgets.QFrame):
                 continue
             widgets.append(toolbar._make_tool_btn(tool, plan.icon_size, show_tips,
                                                   on_done=self.close, orientation=orientation))
-            if _is_expanded(tool):
+            if _shown_variants(tool):
                 widgets.extend(toolbar._make_variant_buttons(
                     tool, plan.icon_size, show_tips, on_done=self.close))
 
@@ -1572,7 +1598,7 @@ class ATKToolbarWidget(QtWidgets.QWidget):
         btn = self._make_tool_btn(tool, plan.icon_size, show_tips, orientation=orientation)
         self._button_map[tool["id"]] = btn
         widgets = [btn]
-        if _is_expanded(tool):
+        if _shown_variants(tool):
             widgets.extend(self._make_variant_buttons(tool, plan.icon_size, show_tips))
         return widgets
 
@@ -1826,13 +1852,14 @@ class ATKToolbarWidget(QtWidgets.QWidget):
         """The variant buttons of an expanded tool (registry ``variants``)."""
         installed = atk_loader.is_tool_installed(tool["id"])
         buttons = []
-        for variant in _visible_variants(tool):
+        for variant in _shown_variants(tool):
+            pinned = _is_pinned(tool, variant)
             btn = QtWidgets.QToolButton()
             btn.setObjectName("atk_variant_{}_{}".format(tool["id"], variant["id"]))
             btn.setAccessibleName(variant["label"])
             btn.setFixedSize(icon_sz + self._button_pad, icon_sz + self._button_pad)
             if installed:
-                icon = atk_icons.make_variant_icon(tool, variant, icon_sz)
+                icon = atk_icons.make_variant_icon(tool, variant, icon_sz, pinned=pinned)
                 btn.setStyleSheet(_BTN_STYLE_VARIANT)
                 btn.clicked.connect(
                     lambda checked=False, tid=tool["id"], vid=variant["id"]:
@@ -1847,6 +1874,9 @@ class ATKToolbarWidget(QtWidgets.QWidget):
             btn.setIconSize(QtCore.QSize(icon_sz, icon_sz))
             if show_tips:
                 tip = "<b>{}</b><br>{}".format(variant["label"], variant.get("tip", ""))
+                if pinned:
+                    tip += ("<br><i style='color:#999;'>Pinned: stays on the bar when "
+                            "{} is collapsed</i>").format(tool["label"])
                 if not installed:
                     tip += "<br><i style='color:#ff6666;'>{} not installed</i>".format(tool["label"])
                 btn.setToolTip(tip)
@@ -1965,6 +1995,21 @@ class ATKToolbarWidget(QtWidgets.QWidget):
         sub.addAction("Show All Tools and Buttons", _show_all_tools)
         return sub
 
+    def _add_pins_menu(self, menu, tool):
+        """A tick per action button: pinned buttons stay on the bar while
+        the tool is collapsed."""
+        pinned = set(atk_layout.pinned_ids(tool, atk_loader.get_layout_settings()))
+        sub = menu.addMenu("Pinned Buttons")
+        sub.setStyleSheet(_MENU_STYLE)
+        for v in tool["variants"]:
+            act = sub.addAction(v["label"])
+            act.setCheckable(True)
+            act.setChecked(v["id"] in pinned)
+            act.triggered.connect(
+                lambda checked=False, tid=tool["id"], vid=v["id"]:
+                    _set_variant_pinned(tid, vid, checked))
+        return sub
+
     def _add_buttons_menu(self, menu, tool, title="Buttons"):
         """A tick per action button of an expandable tool."""
         settings = atk_loader.get_layout_settings()
@@ -2020,7 +2065,15 @@ class ATKToolbarWidget(QtWidgets.QWidget):
             toggle_act.triggered.connect(
                 lambda checked=False, tid=tool["id"], e=expanded: _set_tool_expanded(tid, not e))
             self._add_buttons_menu(menu, tool)
+            self._add_pins_menu(menu, tool)
             if variant is not None:
+                pinned = _is_pinned(tool, variant)
+                pin_act = menu.addAction(
+                    ("Unpin \"{}\"" if pinned else "Pin \"{}\" to Toolbar").format(variant["label"]))
+                pin_act.setToolTip("A pinned button stays on the bar when the tool is collapsed.")
+                pin_act.triggered.connect(
+                    lambda checked=False, tid=tool["id"], vid=variant["id"], p=pinned:
+                        _set_variant_pinned(tid, vid, not p))
                 hide_btn = menu.addAction("Hide \"{}\" Button".format(variant["label"]))
                 hide_btn.triggered.connect(
                     lambda checked=False, tid=tool["id"], vid=variant["id"]:

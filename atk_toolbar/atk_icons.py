@@ -106,16 +106,22 @@ def make_logo_icon(size=32):
     return _generate_icon("generic", "timing", size)
 
 
-def make_variant_icon(tool, variant, size=32):
+def make_variant_icon(tool, variant, size=32, pinned=False):
     """Icon of one of a tool's variant buttons.
 
     A variant with its own PNG uses it; otherwise the tool's icon is drawn
     with a small badge (``variant["badge"]``, see ``BADGES``) in its corner.
+    A pinned button also gets a small white pin at the top.
     """
     if variant.get("icon_file"):
-        return load_or_generate_icon(variant["icon_file"], tool["icon_key"],
+        base = load_or_generate_icon(variant["icon_file"], tool["icon_key"],
                                      tool["group"], size)
-    base = load_or_generate_icon(tool["icon_file"], tool["icon_key"], tool["group"], size)
+        badge = None
+    else:
+        base = load_or_generate_icon(tool["icon_file"], tool["icon_key"], tool["group"], size)
+        badge = variant.get("badge", "dot")
+    if badge is None and not pinned:
+        return base
     pixmap = base.pixmap(size, size)
     if pixmap.isNull() or pixmap.width() != size:
         pixmap = pixmap.scaled(size, size, QtCore.Qt.KeepAspectRatio,
@@ -123,9 +129,30 @@ def make_variant_icon(tool, variant, size=32):
     painter = QtGui.QPainter(pixmap)
     painter.setRenderHint(QtGui.QPainter.Antialiasing)
     accent = GROUP_COLORS.get(tool["group"], GROUP_COLORS["settings"])
-    draw_badge(painter, variant.get("badge", "dot"), accent, size)
+    if badge is not None:
+        draw_badge(painter, badge, accent, size)
+    if pinned:
+        draw_pin(painter, size)
     painter.end()
     return QtGui.QIcon(pixmap)
+
+
+def draw_pin(painter, size):
+    """Small white push pin at the top of an icon (pinned buttons)."""
+    s = float(size)
+    cx, top = s * 0.5, s * 0.03
+    head_r = s * 0.11
+    outline = QtGui.QPen(QtGui.QColor("#151515"), max(1.0, s * 0.03))
+    painter.save()
+    painter.translate(cx, top + head_r)
+    painter.rotate(30)
+    painter.setPen(QtGui.QPen(QtGui.QColor("#f2f2f2"), max(1.2, s * 0.045)))
+    painter.drawLine(QtCore.QPointF(0, head_r * 0.6), QtCore.QPointF(0, head_r * 2.4))
+    painter.setPen(outline)
+    painter.setBrush(QtGui.QColor("#ffffff"))
+    painter.drawEllipse(QtCore.QPointF(0, 0), head_r, head_r)
+    painter.drawRect(QtCore.QRectF(-head_r * 0.55, head_r * 0.45, head_r * 1.1, head_r * 0.6))
+    painter.restore()
 
 
 def draw_badge(painter, badge, accent, size):

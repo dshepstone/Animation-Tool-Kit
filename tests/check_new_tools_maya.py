@@ -138,6 +138,30 @@ reset.reset_character()
 check("reset whole character", close(cmds.getAttr("foot_ctrl.tx"), 0)
       and close(cmds.getAttr("foot_ctrl.curl"), 0.25))
 
+# Animated custom channel, Auto Key off: the reset must survive a frame
+# change. A control listed only in the rig's control set (no namespace,
+# not under the rig) is reset too.
+cmds.file(new=True, force=True)
+cmds.namespace(add="Hero")
+grp = cmds.createNode("transform", name="Hero:rig")
+foot = cmds.circle(name="Hero:foot_ctrl")[0]
+cmds.parent(foot, grp)
+cmds.addAttr(foot, ln="ballRoll", at="double", dv=0, k=True)
+for t, v in ((0, 0), (10, 30), (20, 0)):
+    cmds.setKeyframe(foot, at="ballRoll", t=t, v=v)
+stray = cmds.spaceLocator(name="brow_ctrl")[0]
+cmds.setAttr(stray + ".ty", 4)
+cmds.sets([foot, stray], name="Hero:controlSet")
+cmds.autoKeyframe(state=False)
+cmds.currentTime(10)
+cmds.select(foot)
+reset.reset_character()
+cmds.currentTime(11)
+cmds.currentTime(10)
+check("animated channel reset sticks (Auto Key off)",
+      close(cmds.getAttr(foot + ".ballRoll"), 0), cmds.getAttr(foot + ".ballRoll"))
+check("control-set member outside namespace reset", close(cmds.getAttr("brow_ctrl.ty"), 0))
+
 # ---- Tangents ---------------------------------------------------------------
 n = fresh()
 cmds.selectKey(n, at="tx", t=(10, 10))

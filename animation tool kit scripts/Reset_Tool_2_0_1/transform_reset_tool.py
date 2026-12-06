@@ -219,13 +219,28 @@ def default_values(node, snapshot=None):
     return out
 
 
+def _is_driven(full_attr):
+    """True when something other than an animation curve drives the channel
+    (constraint, expression, driven key, connection): it cannot be reset."""
+    for src in cmds.listConnections(full_attr, source=True, destination=False,
+                                    skipConversionNodes=True) or []:
+        if not cmds.nodeType(src).startswith("animCurveT"):
+            return True
+    return False
+
+
 def _reset_nodes_to_defaults(nodes, chunk="ATKResetToDefaults"):
     """Put every channel of *nodes* back to its rest value (one undo step).
-    Returns ``(nodes reset, used Character Snapshot)``."""
-    try:
-        auto_key = bool(cmds.autoKeyframe(query=True, state=True))
-    except Exception:
-        auto_key = False
+
+    Animated channels are keyed at the current frame whether or not Auto Key
+    is on: without a key the reset would be lost on the next frame change
+    (a reset of a whole character cannot be keyed by hand afterwards).
+    Channels driven by constraints or connections are left alone and
+    listed in the Script Editor.
+
+    Returns ``(nodes reset, used Character Snapshot)``.
+    """
+    skipped = []
     used_snapshot = False
     snapshots = {}          # one snapshot lookup per namespace
     done = 0
@@ -242,19 +257,32 @@ def _reset_nodes_to_defaults(nodes, chunk="ATKResetToDefaults"):
             for attr, value in default_values(node, snap).items():
                 full_attr = "{}.{}".format(node, attr)
                 try:
-                    if not cmds.getAttr(full_attr, settable=True):
-                        continue
                     if abs(float(cmds.getAttr(full_attr)) - value) < 1e-9:
                         continue
-                    cmds.setAttr(full_attr, value)
+                    animated = bool(cmds.keyframe(full_attr, query=True, keyframeCount=True))
+                    if not animated and (not cmds.getAttr(full_attr, settable=True)
+                                         or _is_driven(full_attr)):
+                        skipped.append(full_attr)
+                        continue
+                    if animated and _is_driven(full_attr):
+                        skipped.append(full_attr)
+                        continue
+                    if animated:
+                        cmds.setKeyframe(full_attr, value=value)
+                    else:
+                        cmds.setAttr(full_attr, value)
                     touched = True
-                    if auto_key and cmds.keyframe(full_attr, query=True, keyframeCount=True):
-                        cmds.setKeyframe(full_attr)
-                except Exception:
+                except Exception as exc:
+                    skipped.append("{} ({})".format(full_attr, str(exc).strip()))
                     continue
             done += 1 if touched else 0
     finally:
         cmds.undoInfo(closeChunk=True)
+    if skipped:
+        print("Reset Tool: {} channel(s) are driven or locked and were left "
+              "as they are:".format(len(skipped)))
+        for name in skipped:
+            print("    " + name.split("|")[-1])
     return done, used_snapshot
 
 
@@ -290,18 +318,31 @@ def character_controls(node):
     curve control in the node's namespace, else every curve control under
     the top of its hierarchy.
     """
+    found = set()
     snap = _snapshot_for(node)
     if snap is not None and snap.controls:
-        found = []
         for name in snap.controls:
             try:
                 resolved = snap._resolve_to_scene(name)
             except Exception:
                 resolved = name if cmds.objExists(name) else None
             if resolved:
-                found += cmds.ls(resolved, long=True) or []
-        if found:
-            return sorted(set(found))
+                found.update(cmds.ls(resolved, long=True) or [])
+    # Controls the snapshot does not list (added since, or not NURBS
+    # curves): the rig's curve controls and its control sets.
+    # A rig with no namespace is limited to its own hierarchy below, so
+    # other characters and props in the scene are never touched.
+    try:
+        import character_snapshot_v1_0_0 as cs
+        prefix = snap.prefix if snap is not None else cs._detect_prefix(
+            node.split("|")[-1])
+        if prefix != cs.DEFAULT_PREFIX:
+            found.update(cmds.ls(cs._get_controls_for_prefix_in_scene(prefix),
+                                 long=True) or [])
+    except Exception:
+        pass
+    if found:
+        return sorted(found)
     ns = _namespace(node)
     if ns:
         candidates = cmds.ls(ns + ":*", type="transform", long=True) or []

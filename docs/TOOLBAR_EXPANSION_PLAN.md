@@ -18,6 +18,14 @@ design: our own names, icons and UI, nothing copied from other toolkits.
 
 Phase 1 ships as a test ZIP built from the branch (not released).
 
+After the first test (test1):
+
+- Reset Whole Character keys animated channels so the reset holds with Auto
+  Key off, and covers every member of the rig's control sets; Character
+  Snapshot captures control-set members too.
+- Every tool starts collapsed; any action button can be pinned to stay on
+  the bar (small white pin on its icon).
+
 ## Phase 2: larger tools (after phase 1 is tested)
 
 | # | Request | Notes |

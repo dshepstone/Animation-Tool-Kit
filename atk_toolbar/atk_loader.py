@@ -123,7 +123,7 @@ TOOL_REGISTRY = [
         "icon_key":  "tween",
         "group":     "timing",
         "version":   "1.1.0",
-        "expanded_default": True,
+        "expanded_default": False,
         "context_actions": [
             ("Bounce Tangent (Both Sides)",   "bounce_tangent"),
             ("Bounce In Tangent (Shark Fin)", "bounce_in_tangent"),
@@ -177,7 +177,7 @@ TOOL_REGISTRY = [
         "icon_key":  "key_edit",
         "group":     "timing",
         "version":   "1.0.0",
-        "expanded_default": True,
+        "expanded_default": False,
         "context_actions": [
             ("Copy Keys",           "copy_keys"),
             ("Cut Keys",            "cut_keys"),
@@ -534,7 +534,7 @@ TOOL_REGISTRY = [
         "icon_file": "snapshot.png",
         "icon_key":  "snap",
         "group":     "rigging",
-        "version":   "1.4.0",
+        "version":   "1.5.0",
     },
     {
         "id":        "mirror_controls",

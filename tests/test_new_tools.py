@@ -55,8 +55,9 @@ class HiddenButtonTests(unittest.TestCase):
         self.assertEqual(s["hidden_variants"], {"key_edit": ["cut"]})
 
     def test_hidden_buttons_take_no_slot(self):
-        s = layout.normalize_settings({"hidden_variants": {"key_edit": ["cut", "clear"]}},
-                                      self.reg)
+        s = layout.normalize_settings({"hidden_variants": {"key_edit": ["cut", "clear"]},
+                                       "expanded": {"key_edit": True},
+                                       "layout_rev": layout.LAYOUT_REV}, self.reg)
         tool = next(t for t in self.reg if t["id"] == "key_edit")
         self.assertEqual([v["id"] for v in layout.visible_variants(tool, s)],
                          ["paste", "paste_relative", "delete"])
@@ -65,10 +66,32 @@ class HiddenButtonTests(unittest.TestCase):
         self.assertNotIn("key_edit", layout.variant_slots(self.reg, s))
 
 
+class PinAndCollapseTests(unittest.TestCase):
+    def setUp(self):
+        self.reg = registry()
+
+    def test_old_layouts_start_collapsed_once(self):
+        old = layout.normalize_settings({"expanded": {"tangent_tools": True}}, self.reg)
+        self.assertFalse(any(old["expanded"].values()))
+        new = layout.normalize_settings({"expanded": {"tangent_tools": True},
+                                         "layout_rev": layout.LAYOUT_REV}, self.reg)
+        self.assertTrue(new["expanded"]["tangent_tools"])
+
+    def test_pinned_buttons_show_while_collapsed(self):
+        s = layout.normalize_settings({"pinned_variants": {"reset": ["rotate", "bogus"]},
+                                       "layout_rev": layout.LAYOUT_REV}, self.reg)
+        self.assertEqual(s["pinned_variants"], {"reset": ["rotate"]})
+        reset = next(t for t in self.reg if t["id"] == "reset")
+        self.assertEqual([v["id"] for v in layout.shown_variants(reset, s)], ["rotate"])
+        self.assertEqual(layout.variant_slots(self.reg, s), {"reset": 1})
+        s["hidden_variants"] = {"reset": ["rotate"]}
+        self.assertEqual(layout.variant_slots(self.reg, s), {})
+
+
 class RegistryTests(unittest.TestCase):
     def test_new_tools_and_defaults(self):
         by_id = {t["id"]: t for t in registry()}
-        self.assertTrue(by_id["key_edit"]["expanded_default"])
+        self.assertFalse(any(t.get("expanded_default") for t in by_id.values()))
         self.assertEqual(len(by_id["key_edit"]["variants"]), 5)
         self.assertFalse(by_id["reset"]["expanded_default"])
         self.assertEqual([v["id"] for v in by_id["reset"]["variants"]][-2:],

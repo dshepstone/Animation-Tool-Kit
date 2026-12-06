@@ -1,12 +1,13 @@
 # Animation Tool Kit 1.1.36 — Key Edit, new tangents and a tidier toolbar
 
 Two new tools, new actions in four existing tools, and a quicker way to choose
-what the toolbar shows.
+what the toolbar shows: every tool now starts collapsed, and any action button
+can be pinned to stay on the bar.
 
 ## New: Key Edit
 
 One button for everyday key editing. Click it to **copy keys**; its action
-buttons beside it **cut**, **paste**, **paste relative**, **delete** and
+buttons (click the arrow in its corner) **cut**, **paste**, **paste relative**, **delete** and
 **clear animation**. Each one works on:
 
 1. the range highlighted (Shift-drag) on the Time Slider, else
@@ -56,12 +57,29 @@ Translate, Rotate, Scale and two new actions:
 - **Reset All Channels**: every keyable channel of the selection, custom
   attributes too, back to its rest value.
 - **Reset Whole Character**: select any control and every control of that
-  character goes back to its rest pose.
+  character goes back to its rest pose: custom channels too (foot roll,
+  bank, twist, switches), and every control in the rig's control set, even
+  ones that are not curves or sit outside the rig's namespace.
 
 Rest values come from Character Snapshot when the rig has one, else from
-Maya's attribute defaults.
+Maya's attribute defaults. Animated channels are keyed at the current frame
+so the reset holds when the frame changes, whether or not Auto Key is on.
+Channels driven by a constraint or connection are left alone and listed in
+the Script Editor.
+
+**Character Snapshot** 1.5.0 also takes in every member of the rig's control
+sets, so controls that are not NURBS curves are captured with their rest
+values.
 
 ## Toolbar: choose what it shows
+
+- Every tool with action buttons now **starts collapsed** (a one-time reset
+  of the expand state when updating). Click the small arrow in a tool's
+  corner to show its buttons.
+- **Pin** any action button to keep it on the bar while its tool is
+  collapsed: right-click the button -> **Pin "..." to Toolbar**, or right-click
+  the tool -> **Pinned Buttons**. Pinned buttons carry a small white pin. For
+  example, pin Reset Translate and keep the rest of the Reset Tool folded.
 
 - Right-click any tool: **Hide ... From Toolbar**.
 - Right-click an action button: **Hide "..." Button**; the **Buttons** menu
