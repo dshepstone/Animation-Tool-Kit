@@ -43,6 +43,18 @@ except ImportError:                     # loaded by file path (tests)
 #                   reloaded by Reload Scripts so plug-in changes take effect
 #   startup_fn  – (optional) idempotent service started on toolbar builds
 #   palette_colors – (optional) three (label, hex, function) colour strips
+#   variants    – (optional) extra one-click buttons for the tool's actions.
+#                 The toolbar shows them beside the tool when the tool is
+#                 expanded (small arrow on its button, or right-click ->
+#                 Expand).  Each variant is a dict:
+#                     id, label, tip, fn  – function to call (no arguments
+#                                           unless "args" is given)
+#                     module (optional)   – module of fn (default: the tool's)
+#                     args (optional)     – positional arguments for fn
+#                     icon_file (optional) – PNG; else the tool icon with a
+#                                           small "badge" drawn on it
+#                     badge (optional)    – badge key, see atk_icons.BADGES
+#   expanded_default – (optional) variants shown on a new install
 
 TOOL_REGISTRY = [
     {
@@ -111,6 +123,24 @@ TOOL_REGISTRY = [
         "icon_key":  "tween",
         "group":     "timing",
         "version":   "1.0.1",
+        "expanded_default": True,
+        "variants": [
+            {"id": "auto_legacy", "label": "Auto Spline (Legacy)", "icon_file": "AutoSpline.png",
+             "module": "tangent_tools.core", "fn": "set_tangent_type", "args": ["auto_legacy"],
+             "tip": "Set keys to Auto Spline (Legacy) tangents: the highlighted Time Slider "
+                    "range, else the keys selected in the Graph Editor, else the "
+                    "key on the current frame."},
+            {"id": "linear", "label": "Linear", "icon_file": "Linear.png",
+             "module": "tangent_tools.core", "fn": "set_tangent_type", "args": ["linear"],
+             "tip": "Set keys to Linear tangents: the highlighted Time Slider "
+                    "range, else the keys selected in the Graph Editor, else the "
+                    "key on the current frame."},
+            {"id": "stepped", "label": "Stepped", "icon_file": "stepped.png",
+             "module": "tangent_tools.core", "fn": "set_tangent_type", "args": ["stepped"],
+             "tip": "Set keys to Stepped tangents: the highlighted Time Slider "
+                    "range, else the keys selected in the Graph Editor, else the "
+                    "key on the current frame."},
+        ],
     },
     {
         "id":        "tween_machine",
@@ -250,6 +280,73 @@ TOOL_REGISTRY = [
         "version":   "2.2.0",
     },
     {
+        "id":        "arc_tracer",
+        "label":     "Arc Tracer",
+        "tooltip":   "Motion trails: read arcs, spacing and easing in the viewport",
+        "module":    "arc_tracer",
+        "launch_fn": "show",
+        "quick_fn":  "click",
+        "quick_tip": "Click: trail on/off for the selection<br>"
+                     "Shift: create &middot; Ctrl: remove &middot; Ctrl+Shift: camera space<br>"
+                     "Alt: offset &middot; Alt+Shift: orientation tracking<br>"
+                     "Ctrl+Alt: range &middot; Ctrl+Alt+Shift: style<br>"
+                     "Eye button: hide / show all trails<br>"
+                     "Right-click: options and every action",
+        "icon_file": "arc_tracer.png",
+        "icon_key":  "arc_trail",
+        "group":     "viewport",
+        "version":   "1.0.0",
+        "maya_plugin": "arc_tracer_node.py",
+        "extra_modules": ["arc_tracer_core", "arc_tracer_node"],
+        # Collapsed on a new install: one button; the arrow in its corner
+        # (or right-click) shows the eight action buttons.
+        "expanded_default": False,
+        "context_actions": [
+            ("Toggle Trail on Selection",   "click"),
+            ("Create Trail",                "action_create"),
+            ("Remove Trails",               "action_remove"),
+            ("Remove All Trails",           "remove_all_trails"),
+            ("Hide / Show Trails",          "action_visibility"),
+            None,
+            ("Trail in Camera Space",       "action_camera"),
+            ("Offset Trail / Snap Back",    "action_offset"),
+            ("Orientation Tracking",        "action_tracking"),
+            None,
+            ("Set Range...",                "action_range"),
+            ("Cycle Style",                 "action_style"),
+        ],
+        "variants": [
+            {"id": "visibility", "label": "Hide / Show Arc Trails", "fn": "action_visibility",
+             "badge": "eye", "tip": "Hide every trail, or show them again. Hidden "
+                                    "trails are kept (with their settings) and stop "
+                                    "updating until shown."},
+            {"id": "remove", "label": "Remove Arc Trails", "fn": "action_remove",
+             "badge": "minus", "tip": "Remove the selected objects' trails (all trails "
+                                      "with nothing selected).<br><i>Ctrl+Click</i>"},
+            {"id": "create", "label": "Create Arc Trail", "fn": "action_create",
+             "badge": "plus", "tip": "Trail the selected objects, keeping existing "
+                                     "trails.<br><i>Shift+Click</i>"},
+            {"id": "camera", "label": "Arc Trail in Camera Space", "fn": "action_camera",
+             "badge": "camera", "tip": "Trail as the viewport camera sees it: the arcs "
+                                       "of the shot, even with a moving camera. Click "
+                                       "again to remove.<br><i>Ctrl+Shift+Click</i>"},
+            {"id": "offset", "label": "Offset Arc Trail", "fn": "action_offset",
+             "badge": "offset", "tip": "Drag the trail beside the character to compare "
+                                       "arcs; click again to snap it back.<br><i>Alt+Click</i>"},
+            {"id": "tracking", "label": "Arc Trail Orientation Tracking", "fn": "action_tracking",
+             "badge": "tracking", "tip": "Trail a point fixed on the object (move the "
+                                         "tracker to a nose tip or fingertip): rotations "
+                                         "draw arcs.<br><i>Alt+Shift+Click</i>"},
+            {"id": "style", "label": "Arc Trail Style", "fn": "action_style",
+             "badge": "style", "tip": "Cycle the look: line and dots, dots only, line "
+                                      "only, fading.<br><i>Ctrl+Alt+Shift+Click</i>"},
+            {"id": "range", "label": "Set Arc Trail Range", "fn": "action_range",
+             "badge": "range", "tip": "Trail the highlighted Time Slider range, or pick "
+                                      "playback range / frames around the current "
+                                      "frame.<br><i>Ctrl+Alt+Click</i>"},
+        ],
+    },
+    {
         "id":        "blue_pencil_flipbook",
         "label":     "Blue Pencil Flipbook Manager",
         "tooltip":   "Manage Blue Pencil frames and flipbook playback for drawn animation",
@@ -317,6 +414,14 @@ TOOL_REGISTRY = [
         "icon_key":  "reset",
         "group":     "rigging",
         "version":   "2.0.2",
+        "variants": [
+            {"id": "translate", "label": "Reset Translate", "fn": "reset_translate",
+             "badge": "T", "tip": "Reset translate on the selection."},
+            {"id": "rotate", "label": "Reset Rotate", "fn": "reset_rotate",
+             "badge": "R", "tip": "Reset rotate on the selection."},
+            {"id": "scale", "label": "Reset Scale", "fn": "reset_scale",
+             "badge": "S", "tip": "Reset scale on the selection."},
+        ],
     },
     {
         "id":        "selection_set",
@@ -364,6 +469,11 @@ TOOL_REGISTRY = [
         "context_actions": [
             ("Mirror Whole Pose", "mirror_pose"),
             ("Mirror Selected Controls Only", "mirror_selected"),
+        ],
+        "variants": [
+            {"id": "selected", "label": "Mirror Selected Controls Only",
+             "fn": "mirror_selected", "badge": "selected",
+             "tip": "Swap only the selected controls with their partners."},
         ],
     },
     {
@@ -720,6 +830,32 @@ def launch_tool_fn(tool_id, fn_name=None, track=True):
             )
     except Exception as exc:
         cmds.warning("ATK Toolbar: error launching '{}': {}".format(tool_id, exc))
+
+
+def tool_variants(tool_id):
+    tool = _tool_by_id(tool_id)
+    return list(tool.get("variants", ())) if tool else []
+
+
+def launch_variant(tool_id, variant_id, track=True):
+    """Run one of a tool's variant buttons (see ``variants`` above)."""
+    tool = _tool_by_id(tool_id)
+    variant = next((v for v in tool_variants(tool_id) if v["id"] == variant_id), None)
+    if tool is None or variant is None:
+        cmds.warning("ATK Toolbar: unknown action '{}' of '{}'".format(variant_id, tool_id))
+        return
+    if track:
+        record_usage(tool_id)
+    module_name = variant.get("module", tool["module"])
+    try:
+        mod = sys.modules.get(module_name) or importlib.import_module(module_name)
+        fn = mod
+        for attr in variant["fn"].split("."):
+            fn = getattr(fn, attr)
+        with _watch_launch():
+            fn(*variant.get("args", ()))
+    except Exception as exc:
+        cmds.warning("ATK Toolbar: {} failed: {}".format(variant["label"], exc))
 
 
 def is_tool_installed(tool_id):

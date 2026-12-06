@@ -64,7 +64,7 @@ from . import atk_settings
 # ---------------------------------------------------------------------------
 WORKSPACE_NAME = "ATKToolbar"
 TOOLBAR_LABEL  = "Animation Tool Kit"
-VERSION        = "1.1.34"
+VERSION        = "1.1.35"
 
 # optionVar keys mirrored from atk_settings
 _OPT_ICON_SIZE       = atk_settings.OPT_ICON_SIZE
@@ -96,6 +96,23 @@ _INB_VSLIDER_THICK = 44    # rotated slider thickness across the bar
 _INB_VSLIDER_BLOCK_HEIGHT = 258   # margins + mode combo + spacing + rotated slider view
 
 _VERTICAL_SCROLLBAR_W = 14   # width reserved for the vertical bar's scrollbar
+
+# Variant buttons sit on a faint tint so they read as one family with the
+# tool beside them.
+_BTN_STYLE_VARIANT = (
+    "QToolButton {"
+    "  background: rgba(79,216,232,22);"
+    "  border: none;"
+    "  border-radius: 4px;"
+    "  padding: 2px;"
+    "}"
+    "QToolButton:hover {"
+    "  background: rgba(255,255,255,40);"
+    "}"
+    "QToolButton:pressed {"
+    "  background: rgba(255,255,255,60);"
+    "}"
+)
 
 _BTN_STYLE_NORMAL = (
     "QToolButton {"
@@ -270,8 +287,25 @@ def _floating_toolbar_window(content):
     return win
 
 
-# Tangent Tools carries three quick tangent buttons beside its own button.
-_EXTRA_SLOTS = {"tangent_tools": 3}
+def _extra_slots():
+    """Extra button slots beside tools: the variant buttons of expanded
+    tools (Tangent Tools' quick tangents, Arc Tracer's actions...)."""
+    return atk_layout.variant_slots(atk_loader.TOOL_REGISTRY,
+                                    atk_loader.get_layout_settings())
+
+
+def _is_expanded(tool):
+    return tool["id"] in _extra_slots()
+
+
+def _set_tool_expanded(tool_id, expanded):
+    """Show or hide a tool's variant buttons on the bar."""
+    settings = atk_loader.get_layout_settings()
+    settings.setdefault("expanded", {})[tool_id] = bool(expanded)
+    atk_loader.save_layout_settings(settings)
+    atk_settings.refresh_open_dialog()
+    QtCore.QTimer.singleShot(0, rebuild_current)
+
 # Text label of a group / More button on a horizontal bar (outside expert).
 _FOLD_LABEL_MIN, _FOLD_LABEL_MAX = 48, 96
 _FOLD_FONT_PX = 11
@@ -294,7 +328,7 @@ def _layout_plan(orientation=None):
     return atk_layout.plan_layout(
         atk_loader.TOOL_REGISTRY, settings, atk_loader.get_usage(), orientation,
         icon_size=_get_icon_size(), align=align, show_separators=_show_separators(),
-        group_order=atk_loader.GROUP_ORDER, extra_slots=_EXTRA_SLOTS)
+        group_order=atk_loader.GROUP_ORDER)
 
 
 def _fold_font():
@@ -368,7 +402,7 @@ def _bar_length(orientation):
                 parts.append(1)
         if _inline_slider_on():
             parts += [_INB_TOOLBAR_SLIDER_WIDTH, 1]
-    along, _across = atk_layout.measure(plan, _EXTRA_SLOTS, _fold_label_px(plan, orientation))
+    along, _across = atk_layout.measure(plan, _extra_slots(), _fold_label_px(plan, orientation))
     parts.append(along)
     return sum(parts) + max(0, len(parts) - 1) * plan.spacing + 4   # + margins
 
@@ -385,7 +419,7 @@ def _calc_content_height():
 def _horizontal_bar_height():
     """Pixel height of the horizontal bar's content (no window chrome)."""
     plan = _layout_plan("horizontal")
-    _along, across = atk_layout.measure(plan, _EXTRA_SLOTS)
+    _along, across = atk_layout.measure(plan, _extra_slots())
     h = max(across, plan.button_size) + 4   # rows + layout margins
     if _inline_slider_on():
         h = max(h, _INB_TOOLBAR_SLIDER_HEIGHT + 4)
@@ -395,7 +429,7 @@ def _horizontal_bar_height():
 def _vertical_bar_width():
     """Pixel width of the vertical bar, including its scrollbar allowance."""
     plan = _layout_plan("vertical")
-    _along, across = atk_layout.measure(plan, _EXTRA_SLOTS)
+    _along, across = atk_layout.measure(plan, _extra_slots())
     w = max(across, plan.button_size) + 4   # columns + layout margins
     if _inline_slider_on():
         w = max(w, _INB_VSLIDER_THICK + 8, 60)
@@ -557,6 +591,16 @@ def _toolbar_is_floating():
         return bool(cmds.workspaceControl(WORKSPACE_NAME, q=True, floating=True))
     except Exception:
         return True
+
+
+def _show_whats_new():
+    """Settings menu: open the What's New dialog for the installed version."""
+    try:
+        from . import atk_whats_new
+        importlib.reload(atk_whats_new)
+        atk_whats_new.show(installed=False)
+    except Exception as exc:
+        cmds.warning("ATK Toolbar: could not open What's New: {}".format(exc))
 
 
 def _undock_toolbar():
@@ -1156,6 +1200,63 @@ def _set_fold_open(item, is_open):
     QtCore.QTimer.singleShot(0, rebuild_current)
 
 
+class _ExpandableToolButton(QtWidgets.QToolButton):
+    """Tool button with a small arrow in its corner that expands or
+    collapses the tool's variant buttons beside it.
+
+    A click on the arrow corner toggles; anywhere else is a normal click.
+    """
+
+    def __init__(self, tool, expanded, vertical=False, parent=None):
+        super(_ExpandableToolButton, self).__init__(parent)
+        self._tool_id = tool["id"]
+        self._expanded = bool(expanded)
+        self._vertical = bool(vertical)
+        self._in_arrow = False
+
+    def arrow_rect(self):
+        side = max(6, int(min(self.width(), self.height()) * 0.24))
+        if self._vertical:
+            return QtCore.QRect(self.width() - side - 1, self.height() - side // 2 - 2,
+                                side, side // 2 + 1)
+        return QtCore.QRect(self.width() - side // 2 - 2, self.height() - side - 1,
+                            side // 2 + 1, side)
+
+    def _hit_rect(self):
+        side = max(10, int(min(self.width(), self.height()) * 0.38))
+        return QtCore.QRect(self.width() - side, self.height() - side, side, side)
+
+    def toggle_expanded(self):
+        _set_tool_expanded(self._tool_id, not self._expanded)
+
+    def mousePressEvent(self, event):
+        if event.button() == QtCore.Qt.LeftButton and \
+                self._hit_rect().contains(_event_local_pos(event)):
+            self._in_arrow = True
+            event.accept()
+            return
+        self._in_arrow = False
+        super(_ExpandableToolButton, self).mousePressEvent(event)
+
+    def mouseReleaseEvent(self, event):
+        if self._in_arrow and event.button() == QtCore.Qt.LeftButton:
+            self._in_arrow = False
+            event.accept()
+            if self._hit_rect().contains(_event_local_pos(event)):
+                self.toggle_expanded()
+            return
+        super(_ExpandableToolButton, self).mouseReleaseEvent(event)
+
+    def paintEvent(self, event):
+        super(_ExpandableToolButton, self).paintEvent(event)
+        painter = QtGui.QPainter(self)
+        painter.setRenderHint(QtGui.QPainter.Antialiasing)
+        color = QtGui.QColor("#4fd8e8") if self._expanded else QtGui.QColor("#d8d8d8")
+        atk_icons.draw_expand_arrow(painter, QtCore.QRectF(self.arrow_rect()),
+                                    self._expanded, self._vertical, color)
+        painter.end()
+
+
 class _FoldPopup(QtWidgets.QFrame):
     """Small frameless strip of tool buttons opened from a group / More button.
 
@@ -1183,10 +1284,10 @@ class _FoldPopup(QtWidgets.QFrame):
             if tool is None:
                 continue
             widgets.append(toolbar._make_tool_btn(tool, plan.icon_size, show_tips,
-                                                  on_done=self.close))
-            if tool_id == "tangent_tools":
-                widgets.extend(toolbar._make_tangent_quick_buttons(
-                    plan.icon_size, show_tips, on_done=self.close))
+                                                  on_done=self.close, orientation=orientation))
+            if _is_expanded(tool):
+                widgets.extend(toolbar._make_variant_buttons(
+                    tool, plan.icon_size, show_tips, on_done=self.close))
 
         grid = QtWidgets.QGridLayout(self)
         grid.setContentsMargins(4, 4, 4, 4)
@@ -1435,11 +1536,11 @@ class ATKToolbarWidget(QtWidgets.QWidget):
         tool = atk_loader._tool_by_id(item.id)
         if tool is None:
             return []
-        btn = self._make_tool_btn(tool, plan.icon_size, show_tips)
+        btn = self._make_tool_btn(tool, plan.icon_size, show_tips, orientation=orientation)
         self._button_map[tool["id"]] = btn
         widgets = [btn]
-        if tool["id"] == "tangent_tools":
-            widgets.extend(self._make_tangent_quick_buttons(plan.icon_size, show_tips))
+        if _is_expanded(tool):
+            widgets.extend(self._make_variant_buttons(tool, plan.icon_size, show_tips))
         return widgets
 
     # ── Fold-out group / More buttons ────────────────────────────────────────
@@ -1624,14 +1725,19 @@ class ATKToolbarWidget(QtWidgets.QWidget):
         row.addWidget(arrow)
         return palette
 
-    def _make_tool_btn(self, tool, icon_sz, show_tips, on_done=None):
+    def _make_tool_btn(self, tool, icon_sz, show_tips, on_done=None, orientation="horizontal"):
         """One tool's button: icon, tooltip, left-click and right-click menu.
 
         ``on_done`` runs after a left-click or a right-click menu choice.
+        Tools with variant buttons get a small arrow in the corner that
+        shows or hides them.
         """
         if tool.get("palette_colors"):
             return self._make_tick_palette(tool, icon_sz, show_tips, on_done)
-        btn = QtWidgets.QToolButton()
+        if tool.get("variants"):
+            btn = _ExpandableToolButton(tool, _is_expanded(tool), orientation == "vertical")
+        else:
+            btn = QtWidgets.QToolButton()
         btn.setObjectName("atk_tool_" + tool["id"])
         btn.setAccessibleName(tool["label"])
         btn.setFixedSize(icon_sz + self._button_pad, icon_sz + self._button_pad)
@@ -1655,6 +1761,10 @@ class ATKToolbarWidget(QtWidgets.QWidget):
                 tip += "<br><i style='color:#999;'>{}</i>".format(tool["quick_tip"])
             if not installed:
                 tip += "<br><i style='color:#ff6666;'>Not installed</i>"
+            if tool.get("variants"):
+                tip += ("<br><i style='color:#999;'>Small arrow in the corner: "
+                        "{} its {} action buttons</i>").format(
+                            "hide" if _is_expanded(tool) else "show", len(tool["variants"]))
             btn.setToolTip(tip)
 
         if installed:
@@ -1679,53 +1789,40 @@ class ATKToolbarWidget(QtWidgets.QWidget):
         )
         return btn
 
-    def _make_tangent_quick_buttons(self, icon_sz, show_tips, on_done=None):
-        tangents = (
-            ("auto_legacy", "AutoSpline.png", "Auto Spline (Legacy)"),
-            ("linear", "Linear.png", "Linear"),
-            ("stepped", "stepped.png", "Stepped"),
-        )
-        installed = atk_loader.is_tool_installed("tangent_tools")
+    def _make_variant_buttons(self, tool, icon_sz, show_tips, on_done=None):
+        """The variant buttons of an expanded tool (registry ``variants``)."""
+        installed = atk_loader.is_tool_installed(tool["id"])
         buttons = []
-        for kind, icon_file, label in tangents:
+        for variant in tool.get("variants", ()):
             btn = QtWidgets.QToolButton()
-            btn.setObjectName("atk_tangent_" + kind)
+            btn.setObjectName("atk_variant_{}_{}".format(tool["id"], variant["id"]))
+            btn.setAccessibleName(variant["label"])
             btn.setFixedSize(icon_sz + self._button_pad, icon_sz + self._button_pad)
             if installed:
-                icon = atk_icons.load_or_generate_icon(
-                    icon_file, "tween", "timing", icon_sz
-                )
-                btn.setStyleSheet(_BTN_STYLE_NORMAL)
+                icon = atk_icons.make_variant_icon(tool, variant, icon_sz)
+                btn.setStyleSheet(_BTN_STYLE_VARIANT)
                 btn.clicked.connect(
-                    lambda checked=False, tangent_kind=kind: self._set_tangent_quick(tangent_kind)
-                )
+                    lambda checked=False, tid=tool["id"], vid=variant["id"]:
+                        atk_loader.launch_variant(tid, vid))
                 if on_done is not None:
                     btn.clicked.connect(lambda checked=False: on_done())
             else:
                 icon = atk_icons.make_warning_icon(icon_sz)
-                btn.setStyleSheet(_BTN_STYLE_NORMAL + "QToolButton { opacity: 0.5; }")
+                btn.setStyleSheet(_BTN_STYLE_VARIANT + "QToolButton { opacity: 0.5; }")
                 btn.setEnabled(False)
             btn.setIcon(icon)
             btn.setIconSize(QtCore.QSize(icon_sz, icon_sz))
             if show_tips:
-                tip = ("<b>{}</b><br>Set keys to {} tangents: the highlighted "
-                       "Time Slider range, else the keys selected in the Graph "
-                       "Editor, else the key on the current frame.").format(label, label)
+                tip = "<b>{}</b><br>{}".format(variant["label"], variant.get("tip", ""))
                 if not installed:
-                    tip += "<br><i style='color:#ff6666;'>Tangent Tools not installed</i>"
+                    tip += "<br><i style='color:#ff6666;'>{} not installed</i>".format(tool["label"])
                 btn.setToolTip(tip)
+            btn.setContextMenuPolicy(QtCore.Qt.CustomContextMenu)
+            btn.customContextMenuRequested.connect(
+                lambda pos, t=tool, b=btn, inst=installed:
+                    self._tool_context_menu(t, b, pos, inst, on_done))
             buttons.append(btn)
         return buttons
-
-    @staticmethod
-    def _set_tangent_quick(kind):
-        atk_loader.record_usage("tangent_tools")
-        try:
-            core = importlib.import_module("tangent_tools.core")
-            core.set_tangent_type(kind)
-        except Exception as exc:
-            cmds.warning("ATK Toolbar: failed to apply tangent '{}': {}".format(kind, exc))
-
 
     @staticmethod
     def _make_sep_widget(orientation):
@@ -1778,6 +1875,7 @@ class ATKToolbarWidget(QtWidgets.QWidget):
         dock_act.setEnabled(is_floating)
 
         menu.addSeparator()
+        menu.addAction("What's New in ATK {}".format(VERSION), _show_whats_new)
         menu.addAction("About Animation Tool Kit", self._show_about)
         menu.exec(btn.mapToGlobal(pos))
 
@@ -1834,6 +1932,14 @@ class ATKToolbarWidget(QtWidgets.QWidget):
                     lambda checked=False, tid=tool["id"], fn=fn_name:
                         atk_loader.launch_tool_fn(tid, fn)
                 )
+
+        if tool.get("variants"):
+            menu.addSeparator()
+            expanded = _is_expanded(tool)
+            toggle_act = menu.addAction(
+                ("Collapse {} Buttons" if expanded else "Expand {} Buttons").format(tool["label"]))
+            toggle_act.triggered.connect(
+                lambda checked=False, tid=tool["id"], e=expanded: _set_tool_expanded(tid, not e))
 
         menu.addSeparator()
         about_act = menu.addAction("About This Tool")
