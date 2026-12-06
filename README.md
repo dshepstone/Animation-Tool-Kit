@@ -2,12 +2,15 @@
 
 Animation Tool Kit (ATK) Toolbar is a dockable Maya toolbar that installs and launches a curated set of animation, rigging, viewport, and pipeline tools.
 
-Version **1.1.34** adds **Mirror Pose**, a one-click toolbar button that
-turns a pose into its mirror image: left and right arms, legs and hands swap,
-and the spine, chest, pelvis, neck and head flip across the character, so a
-run or walk pose becomes the opposite step. Right-click the button to mirror
-only the selected controls. It keeps everything from 1.1.33.
-See [release notes](Animation_Tool_Kit_v1.1.34_Release_Notes.md).
+Version **1.1.35** adds **Arc Tracer**, motion trails for reading arcs,
+spacing and easing in the viewport: click to trail the selection, and hold
+Shift, Ctrl or Alt for camera-space trails, offset trails, orientation
+tracking, range and style. Tools with several actions (Arc Tracer, Tangent
+Tools, Reset Tool, Mirror Pose) can now expand their actions into buttons on
+the bar and collapse them again: click the small arrow in the corner of the
+tool's button. After installing, a window shows what is new in the release.
+It keeps everything from 1.1.34.
+See [release notes](Animation_Tool_Kit_v1.1.35_Release_Notes.md).
 
 For an existing video, use **Output → Destination → Force overwrite existing
 output**, or choose a different filename. Failed encoding preserves the old video.

@@ -14,7 +14,11 @@ Two versioned JSON strings, kept in Maya optionVars by the toolbar:
      "order": [...tool ids...], "hidden": [...tool ids...],
      "group_open": {"timing": false, ...},
      "custom_groups": [{"name": "Blocking", "tools": [...], "open": false}],
-     "lines": 1, "valign": "top"}
+     "lines": 1, "valign": "top",
+     "expanded": {"arc_tracer": true, ...}}
+
+``expanded`` says which tools with variant buttons (registry ``variants``)
+show those buttons beside them on the bar.
 
 Icon size and the horizontal alignment keep their own optionVars
 (``atk_toolbar_icon_size``, ``atk_toolbar_icon_alignment``); ``valign`` is
@@ -141,6 +145,23 @@ def group_label(group):
 # Settings
 # ---------------------------------------------------------------------------
 
+def default_expanded(registry):
+    """Tools with variant buttons, expanded or not on a new install."""
+    return {t["id"]: bool(t.get("expanded_default"))
+            for t in registry if t.get("variants")}
+
+
+def variant_slots(registry, settings):
+    """Extra button slots that expanded tools take: ``{tool_id: n}``."""
+    expanded = (settings or {}).get("expanded") or {}
+    out = {}
+    for t in registry:
+        variants = t.get("variants")
+        if variants and expanded.get(t["id"], bool(t.get("expanded_default"))):
+            out[t["id"]] = len(variants)
+    return out
+
+
 def default_settings(registry, group_order=None):
     """The Full layout every new install starts with."""
     return {
@@ -154,6 +175,7 @@ def default_settings(registry, group_order=None):
         "custom_groups": [],
         "lines": 1,
         "valign": "top",
+        "expanded": default_expanded(registry),
     }
 
 
@@ -204,6 +226,12 @@ def normalize_settings(data, registry, group_order=None):
     order = _clean_ids(data.get("order"), known)
     out["order"] = order + [tid for tid in out["order"] if tid not in order]
     out["hidden"] = _clean_ids(data.get("hidden"), known)
+
+    expanded = data.get("expanded")
+    if isinstance(expanded, dict):
+        for tid in out["expanded"]:
+            if isinstance(expanded.get(tid), bool):
+                out["expanded"][tid] = expanded[tid]
 
     group_open = data.get("group_open")
     if isinstance(group_open, dict):
@@ -504,6 +532,15 @@ def split_lines(items, lines, extra_slots=None):
     return [l for l in (_clean_separators(line) for line in out) if l]
 
 
+def merge_slots(*maps):
+    """Add up several ``{tool_id: extra slots}`` maps."""
+    out = {}
+    for m in maps:
+        for key, value in (m or {}).items():
+            out[key] = out.get(key, 0) + int(value)
+    return out
+
+
 def plan_layout(registry, settings, usage=None, orientation="horizontal",
                 icon_size=ICON_SIZE_DEFAULT, align="center", show_separators=True,
                 group_order=None, extra_slots=None):
@@ -514,6 +551,7 @@ def plan_layout(registry, settings, usage=None, orientation="horizontal",
     accepted so callers pass the whole picture and future layouts can use it.
     """
     settings = normalize_settings(settings, registry, group_order)
+    extra_slots = merge_slots(extra_slots, variant_slots(registry, settings))
     expert = settings["expert"]
     separators = bool(show_separators) and not expert
     items = _plan_items(registry, settings, usage or {}, group_order, separators)

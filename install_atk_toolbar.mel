@@ -374,6 +374,9 @@ global proc atk__install()
         "Mirror_Controls_2_3_0/mirror_controls_v2_3_0.py",
         "Character_Snapshot_1_0_0/character_snapshot_v1_0_0.py",
         "Mirror_Pose_1_0_0/mirror_pose.py",
+        "Arc_Tracer_1_0_0/arc_tracer.py",
+        "Arc_Tracer_1_0_0/arc_tracer_core.py",
+        "Arc_Tracer_1_0_0/arc_tracer_node.py",
         "user_directory_check_1_0_0/user_directory_check.py"
     };
     for ($relScript in $toolScripts)
@@ -580,6 +583,7 @@ global proc atk__install()
         "Mirror_Controls_2_3_0/mirror.png",
         "Character_Snapshot_1_0_0/snapshot.png",
         "Mirror_Pose_1_0_0/mirror_pose.png",
+        "Arc_Tracer_1_0_0/arc_tracer.png",
         "Bookmarks/icons/Bookmark.png",
         "tangent_tools/curveTool.png",
         "tangent_tools/tangent_icons/AutoSpline.png",

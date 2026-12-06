@@ -106,6 +106,111 @@ def make_logo_icon(size=32):
     return _generate_icon("generic", "timing", size)
 
 
+def make_variant_icon(tool, variant, size=32):
+    """Icon of one of a tool's variant buttons.
+
+    A variant with its own PNG uses it; otherwise the tool's icon is drawn
+    with a small badge (``variant["badge"]``, see ``BADGES``) in its corner.
+    """
+    if variant.get("icon_file"):
+        return load_or_generate_icon(variant["icon_file"], tool["icon_key"],
+                                     tool["group"], size)
+    base = load_or_generate_icon(tool["icon_file"], tool["icon_key"], tool["group"], size)
+    pixmap = base.pixmap(size, size)
+    if pixmap.isNull() or pixmap.width() != size:
+        pixmap = pixmap.scaled(size, size, QtCore.Qt.KeepAspectRatio,
+                               QtCore.Qt.SmoothTransformation)
+    painter = QtGui.QPainter(pixmap)
+    painter.setRenderHint(QtGui.QPainter.Antialiasing)
+    accent = GROUP_COLORS.get(tool["group"], GROUP_COLORS["settings"])
+    draw_badge(painter, variant.get("badge", "dot"), accent, size)
+    painter.end()
+    return QtGui.QIcon(pixmap)
+
+
+def draw_badge(painter, badge, accent, size):
+    """Small round badge in the bottom-right corner with a symbol."""
+    r = size * 0.26
+    c = QtCore.QPointF(size - r - 0.5, size - r - 0.5)
+    painter.setPen(QtGui.QPen(QtGui.QColor("#1b1b1b"), max(1.0, size * 0.04)))
+    painter.setBrush(QtGui.QBrush(accent))
+    painter.drawEllipse(c, r, r)
+    fg = QtGui.QColor("#151515")
+    pen = _pen(fg, max(1.2, size * 0.06))
+    painter.setPen(pen)
+    painter.setBrush(QtCore.Qt.NoBrush)
+    k = r * 0.55
+    if badge == "plus":
+        painter.drawLine(QtCore.QPointF(c.x() - k, c.y()), QtCore.QPointF(c.x() + k, c.y()))
+        painter.drawLine(QtCore.QPointF(c.x(), c.y() - k), QtCore.QPointF(c.x(), c.y() + k))
+    elif badge == "minus":
+        painter.drawLine(QtCore.QPointF(c.x() - k, c.y()), QtCore.QPointF(c.x() + k, c.y()))
+    elif badge == "camera":
+        body = QtCore.QRectF(c.x() - k, c.y() - k * 0.55, k * 1.35, k * 1.1)
+        painter.setBrush(fg)
+        painter.setPen(QtCore.Qt.NoPen)
+        painter.drawRect(body)
+        painter.drawPolygon(QtGui.QPolygonF([
+            QtCore.QPointF(body.right(), c.y()),
+            QtCore.QPointF(c.x() + k, c.y() - k * 0.55),
+            QtCore.QPointF(c.x() + k, c.y() + k * 0.55)]))
+    elif badge == "offset":
+        painter.drawLine(QtCore.QPointF(c.x() - k, c.y()), QtCore.QPointF(c.x() + k, c.y()))
+        for sx in (-1, 1):
+            tip = QtCore.QPointF(c.x() + sx * k, c.y())
+            painter.drawLine(tip, QtCore.QPointF(tip.x() - sx * k * 0.5, c.y() - k * 0.5))
+            painter.drawLine(tip, QtCore.QPointF(tip.x() - sx * k * 0.5, c.y() + k * 0.5))
+    elif badge == "tracking":
+        painter.drawArc(QtCore.QRectF(c.x() - k, c.y() - k, 2 * k, 2 * k), 30 * 16, 260 * 16)
+        painter.setBrush(fg)
+        painter.drawEllipse(c, k * 0.3, k * 0.3)
+    elif badge == "style":
+        painter.setPen(QtCore.Qt.NoPen)
+        for i, col in enumerate(("#151515", "#3a3a3a", "#151515")):
+            painter.setBrush(QtGui.QColor(col))
+            painter.drawEllipse(QtCore.QPointF(c.x() - k + i * k, c.y() + (k * 0.35 if i == 1 else 0)),
+                                k * 0.3, k * 0.3)
+    elif badge == "range":
+        for sx in (-1, 1):
+            x = c.x() + sx * k * 0.8
+            painter.drawLine(QtCore.QPointF(x, c.y() - k), QtCore.QPointF(x, c.y() + k))
+            painter.drawLine(QtCore.QPointF(x, c.y() - k), QtCore.QPointF(x - sx * k * 0.4, c.y() - k))
+            painter.drawLine(QtCore.QPointF(x, c.y() + k), QtCore.QPointF(x - sx * k * 0.4, c.y() + k))
+    elif badge == "selected":
+        painter.drawPolyline(QtGui.QPolygonF([
+            QtCore.QPointF(c.x() - k, c.y()), QtCore.QPointF(c.x() - k * 0.2, c.y() + k * 0.7),
+            QtCore.QPointF(c.x() + k, c.y() - k * 0.7)]))
+    elif isinstance(badge, str) and len(badge) <= 2:
+        font = QtGui.QFont()
+        font.setPixelSize(max(6, int(r * 1.5)))
+        font.setBold(True)
+        painter.setFont(font)
+        painter.drawText(QtCore.QRectF(c.x() - r, c.y() - r, 2 * r, 2 * r),
+                         QtCore.Qt.AlignCenter, badge)
+    else:
+        painter.setBrush(fg)
+        painter.drawEllipse(c, k * 0.35, k * 0.35)
+
+
+BADGES = ("plus", "minus", "camera", "offset", "tracking", "style", "range",
+          "selected", "dot")
+
+
+def draw_expand_arrow(painter, rect, expanded, vertical=False, color=None):
+    """Tiny triangle on an expandable tool button: points to where the
+    variant buttons appear (or back, when they are showing)."""
+    painter.setPen(QtCore.Qt.NoPen)
+    painter.setBrush(color or QtGui.QColor("#d8d8d8"))
+    x, y, w, h = rect.x(), rect.y(), rect.width(), rect.height()
+    if vertical:
+        pts = ((x, y), (x + w, y), (x + w / 2.0, y + h)) if not expanded else \
+              ((x, y + h), (x + w, y + h), (x + w / 2.0, y))
+    else:
+        pts = ((x, y), (x, y + h), (x + w, y + h / 2.0)) if not expanded else \
+              ((x + w, y), (x + w, y + h), (x, y + h / 2.0))
+    painter.drawPolygon(QtGui.QPolygonF([QtCore.QPointF(px, py) for px, py in pts]))
+
+
 def make_warning_icon(size=32):
     """Return a warning ⚠ icon used when a tool is not installed."""
     return _generate_icon("warning", "settings", size)
@@ -226,6 +331,7 @@ def _draw_symbol(painter, icon_key, accent, size):
         "reset":   _draw_reset,
         "mirror":  _draw_mirror,
         "mirror_pose": _draw_mirror_pose,
+        "arc_trail": _draw_arc_trail,
         "save":     _draw_save,
         "library":  _draw_library,
         "user_dir": _draw_user_dir,
@@ -603,6 +709,35 @@ def _draw_mirror_pose(painter, accent, s, m):
         painter.setPen(QtCore.Qt.NoPen)
         painter.setBrush(QtGui.QBrush(colour))
         painter.drawEllipse(pt(head), s * 0.075, s * 0.075)
+
+
+def _draw_arc_trail(painter, accent, s, m):
+    """A bouncing path: frame dots bunch up at the top of the arc (ease),
+    spread out on the way down, and a ball sits on the current frame."""
+    pts = []
+    n = 9
+    for i in range(n):
+        u = i / float(n - 1)
+        # time -> position along a parabola, eased toward the apex
+        x = m + (s - 2 * m) * u
+        y = s - m - (s - 2.4 * m) * (1 - (2 * u - 1) ** 2)
+        pts.append(QtCore.QPointF(x, y))
+    path = QtGui.QPainterPath(pts[0])
+    for p in pts[1:]:
+        path.lineTo(p)
+    painter.setPen(_pen(accent.darker(150), s * 0.045))
+    painter.setBrush(QtCore.Qt.NoBrush)
+    painter.drawPath(path)
+    painter.setPen(QtCore.Qt.NoPen)
+    for i, p in enumerate(pts):
+        painter.setBrush(_FG_COLOR if i in (0, 4) else accent)
+        r = s * (0.055 if i in (0, 4) else 0.035)
+        if i in (0, 4):
+            painter.drawRect(QtCore.QRectF(p.x() - r, p.y() - r, 2 * r, 2 * r))
+        else:
+            painter.drawEllipse(p, r, r)
+    painter.setBrush(_FG_COLOR)
+    painter.drawEllipse(pts[6], s * 0.09, s * 0.09)
 
 
 def _draw_library(painter, accent, s, m):

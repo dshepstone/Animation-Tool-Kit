@@ -122,6 +122,23 @@ class RegistryIntegrityTests(unittest.TestCase):
                 self.assertIn(function, names, "%s: '%s' is not defined in %s" % (
                     tool["id"], function, tool["module"]))
 
+    def test_every_variant_function_exists_in_its_module(self):
+        for tool in self.registry:
+            seen = set()
+            for variant in tool.get("variants", []):
+                self.assertNotIn(variant["id"], seen)
+                seen.add(variant["id"])
+                for key in ("label", "tip", "fn"):
+                    self.assertTrue(variant.get(key), "%s/%s has no %s" % (
+                        tool["id"], variant["id"], key))
+                module = variant.get("module", tool["module"])
+                names, _tree = defined_names(module_source(module))
+                self.assertIn(variant["fn"], names, "%s: '%s' is not defined in %s" % (
+                    tool["id"], variant["fn"], module))
+                if variant.get("icon_file"):
+                    self.assertTrue(any(variant["icon_file"] in p for p in installer_paths()),
+                                    "installer does not copy %s" % variant["icon_file"])
+
     def test_importing_a_tool_does_not_open_its_window(self):
         launchers = {"show", "launch", "main", "run", "show_ui", "show_dialog", "start"}
         for tool in self.registry:

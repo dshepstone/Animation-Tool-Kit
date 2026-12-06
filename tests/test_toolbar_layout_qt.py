@@ -24,6 +24,12 @@ except ImportError:  # pragma: no cover
     QtWidgets = None
 
 
+def QtTestClick(widget, pos):
+    """Left-click a widget at a point (press + release)."""
+    from PySide6 import QtTest
+    QtTest.QTest.mouseClick(widget, QtCore.Qt.LeftButton, QtCore.Qt.NoModifier, pos)
+
+
 def _gone(widget):
     """True once a popup is closed (it deletes itself)."""
     return widget is None or not shiboken.isValid(widget) or not widget.isVisible()
@@ -240,7 +246,7 @@ class ToolbarLayoutWidgetTests(_FakeMayaCase):
             with self.subTest(preset=preset):
                 w = self.build("horizontal", preset=preset, most_used_count=6)
                 hint = self.lines_block(w).sizeHint().width()
-                along, _ = self.layout.measure(w._plan, self.tb._EXTRA_SLOTS,
+                along, _ = self.layout.measure(w._plan, self.tb._extra_slots(),
                                                self.tb._fold_label_px(w._plan, "horizontal"))
                 self.assertEqual(hint, along)
 
@@ -257,10 +263,12 @@ class ToolbarLayoutWidgetTests(_FakeMayaCase):
         popup = w._popup
         self.assertIsNotNone(popup)
         self.assertTrue(popup.isVisible())
-        names = [b.objectName() for b in popup.buttons]
+        all_names = [b.objectName() for b in popup.buttons]
         expected = ["atk_tool_" + t["id"] for t in self.registry if t["group"] == "viewport"]
+        # Expanded tools (Arc Tracer) bring their variant buttons along.
+        names = [n for n in all_names if not n.startswith("atk_variant_")]
         self.assertEqual(names, expected)
-        snap = popup.buttons[names.index("atk_tool_anim_snap")]
+        snap = popup.buttons[all_names.index("atk_tool_anim_snap")]
         self.assertIn("AnimSnap", snap.toolTip())
         self.assertEqual(snap.contextMenuPolicy(), QtCore.Qt.CustomContextMenu)
         # Left-click runs the quick action, counts a use and closes the strip.
@@ -281,10 +289,12 @@ class ToolbarLayoutWidgetTests(_FakeMayaCase):
         names = [b.objectName() for b in w._popup.buttons]
         rest = [t["id"] for t in self.registry
                 if t["id"] not in ("timeline_ticks", "anim_snap", "saveplus")]
-        # Tangent Tools brings its three quick tangent buttons along.
-        self.assertEqual([n for n in names if not n.startswith("atk_tangent_")],
+        # Expanded tools bring their variant buttons along: Tangent Tools'
+        # three quick tangents and Arc Tracer's seven actions.
+        self.assertEqual([n for n in names if not n.startswith("atk_variant_")],
                          ["atk_tool_" + r for r in rest])
-        self.assertEqual(sum(n.startswith("atk_tangent_") for n in names), 3)
+        self.assertEqual(sum(n.startswith("atk_variant_tangent_tools_") for n in names), 3)
+        self.assertEqual(sum(n.startswith("atk_variant_arc_tracer_") for n in names), 7)
 
     def test_folded_timeline_ticks_palette_keeps_its_strips(self):
         w = self.build("horizontal", preset="grouped")
@@ -342,9 +352,56 @@ class ToolbarLayoutWidgetTests(_FakeMayaCase):
         tool = next(t for t in self.registry if t["id"] == "anim_snap")
         menu = w._tool_menu(tool, True)
         next(a for a in menu.actions() if a.text() == tool["context_actions"][0][0]).trigger()
-        w.findChild(QtWidgets.QToolButton, "atk_tangent_linear").click()
+        w.findChild(QtWidgets.QToolButton, "atk_variant_tangent_tools_linear").click()
         counts = self.loader.get_usage()
         self.assertEqual(counts, {"overlap": 1, "anim_snap": 2, "tangent_tools": 1})
+
+    def test_expanded_tools_show_their_variant_buttons(self):
+        w = self.build("horizontal")
+        names = [b.objectName() for b in w.findChildren(QtWidgets.QToolButton)]
+        arc = [n for n in names if n.startswith("atk_variant_arc_tracer_")]
+        self.assertEqual(len(arc), 7)                     # expanded by default
+        self.assertFalse([n for n in names if n.startswith("atk_variant_reset_")])
+        self.assertIsInstance(w._button_map["arc_tracer"], self.tb._ExpandableToolButton)
+
+    def test_collapsing_and_expanding_change_the_bar(self):
+        w = self.build("horizontal", expanded={"arc_tracer": False, "reset": True,
+                                               "tangent_tools": True, "mirror_pose": False})
+        names = [b.objectName() for b in w.findChildren(QtWidgets.QToolButton)]
+        self.assertFalse([n for n in names if n.startswith("atk_variant_arc_tracer_")])
+        self.assertEqual(len([n for n in names if n.startswith("atk_variant_reset_")]), 3)
+        hint = self.lines_block(w).sizeHint().width()
+        along, _ = self.layout.measure(w._plan, self.tb._extra_slots(),
+                                       self.tb._fold_label_px(w._plan, "horizontal"))
+        self.assertEqual(hint, along)
+
+    def test_arrow_corner_toggles_and_body_click_runs_the_tool(self):
+        w = self.build("horizontal")
+        btn = w._button_map["arc_tracer"]
+        corner = btn._hit_rect().center()
+        with mock.patch.object(self.tb, "rebuild_current"):
+            QtTestClick(btn, corner)
+            self.app.processEvents()
+        self.assertFalse(self.loader.get_layout_settings()["expanded"]["arc_tracer"])
+        with mock.patch.object(self.loader, "launch_tool_fn") as launch:
+            QtTestClick(btn, QtCore.QPoint(3, 3))
+        launch.assert_called_once_with("arc_tracer", "click")
+
+    def test_variant_button_runs_its_action(self):
+        w = self.build("horizontal")
+        btn = w.findChild(QtWidgets.QToolButton, "atk_variant_arc_tracer_camera")
+        with mock.patch.object(self.loader, "launch_variant") as run:
+            btn.click()
+        run.assert_called_once_with("arc_tracer", "camera")
+
+    def test_menu_offers_expand_and_collapse(self):
+        w = self.build("horizontal")
+        tool = next(t for t in self.registry if t["id"] == "reset")
+        texts = [a.text() for a in w._tool_menu(tool, True).actions()]
+        self.assertIn("Expand Reset Tool Buttons", texts)
+        tool = next(t for t in self.registry if t["id"] == "arc_tracer")
+        texts = [a.text() for a in w._tool_menu(tool, True).actions()]
+        self.assertIn("Collapse Arc Tracer Buttons", texts)
 
     def test_startup_services_are_not_counted(self):
         self.loader.launch_tool_fn("timeline_ticks", "start_tracking", track=False)
