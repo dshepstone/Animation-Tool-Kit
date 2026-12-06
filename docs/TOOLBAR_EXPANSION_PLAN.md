@@ -31,7 +31,7 @@ After the first test (test1):
 | # | Request | Notes |
 |---|---|---|
 | I | Micro control | ATK already has **Micro Manipulator**. Phase 2 adds a one-click on/off variant (precision drag without opening the window) once you say what you miss in the current tool. |
-| J | Temp Controls | Temporary animation controls that drive rig controls through constraints: world, object, relative and grab/release spaces, group controls, bake down when done. About 2 weeks; needs a design pass first. |
+| J | Temp Controls | **v1 in test3:** world, relative (last selected carries them) and group spaces; bake down on the rig's key times or every frame; cancel restores the original curves; one undo step each. `Temp_Controls_1_0_0/temp_controls.py`, checked by `tests/check_temp_controls_maya.py`. Later: grab/release (switch space mid-shot), object space. |
 
 ## Not in scope
 

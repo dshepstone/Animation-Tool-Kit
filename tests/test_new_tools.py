@@ -100,6 +100,23 @@ class RegistryTests(unittest.TestCase):
                          ["bounce", "flow", "cycle"])
         self.assertEqual(by_id["tumble_selection"]["startup_fn"], "restore_saved_state")
 
+    def test_temp_controls_entry(self):
+        import ast
+        tool = {t["id"]: t for t in registry()}["temp_controls"]
+        self.assertEqual(tool["group"], "viewport")
+        self.assertEqual([v["id"] for v in tool["variants"]],
+                         ["relative", "group", "bake", "cancel", "select"])
+        src = TOOLS / "Temp_Controls_1_0_0" / "temp_controls.py"
+        defined = {n.name for n in ast.parse(src.read_text(encoding="utf-8")).body
+                   if isinstance(n, ast.FunctionDef)}
+        wanted = {tool["launch_fn"], tool["quick_fn"]} | {v["fn"] for v in tool["variants"]} \
+            | {a[1] for a in tool["context_actions"] if a}
+        self.assertFalse(wanted - defined)
+        self.assertTrue((TOOLS / "Temp_Controls_1_0_0" / "temp_controls.png").exists())
+        mel = (ROOT / "install_atk_toolbar.mel").read_text(encoding="utf-8")
+        self.assertIn("Temp_Controls_1_0_0/temp_controls.py", mel)
+        self.assertIn("Temp_Controls_1_0_0/temp_controls.png", mel)
+
     def test_inbetweener_has_pull_push(self):
         text = (TOOLS / "inbetweener_2_0_2" / "vertex_tweener.py").read_text(encoding="utf-8")
         self.assertIn("'PP': 50", text)

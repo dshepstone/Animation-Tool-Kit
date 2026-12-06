@@ -268,6 +268,28 @@ def draw_badge(painter, badge, accent, size):
                          QtCore.QPointF(c.x() + k * 0.7, c.y() - k * 0.05))
         painter.drawLine(QtCore.QPointF(c.x(), c.y() + k * 0.4), QtCore.QPointF(c.x() - k * 0.5, c.y() + k))
         painter.drawLine(QtCore.QPointF(c.x(), c.y() + k * 0.4), QtCore.QPointF(c.x() + k * 0.5, c.y() + k))
+    elif badge == "relative":     # two linked rings
+        painter.drawEllipse(QtCore.QPointF(c.x() - k * 0.45, c.y()), k * 0.5, k * 0.5)
+        painter.drawEllipse(QtCore.QPointF(c.x() + k * 0.45, c.y()), k * 0.5, k * 0.5)
+    elif badge == "group":        # square holding three dots
+        painter.drawRect(QtCore.QRectF(c.x() - k, c.y() - k, 2 * k, 2 * k))
+        painter.setBrush(fg)
+        for dx, dy in ((-0.4, 0.35), (0.4, 0.35), (0, -0.4)):
+            painter.drawEllipse(QtCore.QPointF(c.x() + dx * k, c.y() + dy * k), k * 0.2, k * 0.2)
+    elif badge == "bake":         # arrow down onto a key line
+        painter.drawLine(QtCore.QPointF(c.x(), c.y() - k), QtCore.QPointF(c.x(), c.y() + k * 0.3))
+        painter.drawLine(QtCore.QPointF(c.x(), c.y() + k * 0.3),
+                         QtCore.QPointF(c.x() - k * 0.5, c.y() - k * 0.2))
+        painter.drawLine(QtCore.QPointF(c.x(), c.y() + k * 0.3),
+                         QtCore.QPointF(c.x() + k * 0.5, c.y() - k * 0.2))
+        painter.setBrush(fg)
+        painter.drawRect(QtCore.QRectF(c.x() - k, c.y() + k * 0.7, 2 * k, k * 0.3))
+    elif badge == "cancel":       # back arrow
+        painter.drawArc(QtCore.QRectF(c.x() - k * 0.8, c.y() - k * 0.6, k * 1.8, k * 1.6),
+                        -90 * 16, 220 * 16)
+        tip = QtCore.QPointF(c.x() - k * 0.55, c.y() - k * 0.45)
+        painter.drawLine(tip, QtCore.QPointF(tip.x() + k * 0.5, tip.y() - k * 0.4))
+        painter.drawLine(tip, QtCore.QPointF(tip.x() + k * 0.5, tip.y() + k * 0.4))
     elif isinstance(badge, str) and len(badge) <= 2:
         font = QtGui.QFont()
         font.setPixelSize(max(6, int(r * 1.5)))
@@ -282,7 +304,8 @@ def draw_badge(painter, badge, accent, size):
 
 BADGES = ("plus", "minus", "camera", "offset", "tracking", "style", "range",
           "eye", "selected", "bounce", "flow", "cycle", "cut", "delete", "paste",
-          "paste_rel", "clear", "all", "character", "dot")
+          "paste_rel", "clear", "all", "character", "relative", "group", "bake",
+          "cancel", "dot")
 
 
 def draw_expand_arrow(painter, rect, expanded, vertical=False, color=None):
@@ -431,6 +454,7 @@ def _draw_symbol(painter, icon_key, accent, size):
         "tweaker":  _draw_tweaker,
         "key_edit": _draw_key_edit,
         "tumble":   _draw_tumble,
+        "temp_ctrl": _draw_temp_ctrl,
     }
 
     fn = dispatch.get(icon_key, _draw_generic)
@@ -868,6 +892,23 @@ def _draw_tumble(painter, accent, s, m):
     painter.setBrush(_FG_COLOR)
     box = s * 0.11
     painter.drawRect(QtCore.QRectF(cx - box, cy - box, 2 * box, 2 * box))
+
+
+def _draw_temp_ctrl(painter, accent, s, m):
+    """An orb (three rings) over a small rig control square: a temporary
+    control that drives the rig."""
+    c = QtCore.QPointF(s * 0.44, s * 0.42)
+    r = s * 0.3
+    painter.setBrush(QtCore.Qt.NoBrush)
+    painter.setPen(_pen(accent, s * 0.055))
+    painter.drawEllipse(c, r, r)
+    painter.drawEllipse(c, r, r * 0.38)
+    painter.drawEllipse(c, r * 0.38, r)
+    painter.setPen(_pen(_FG_COLOR, s * 0.05))
+    box = s * 0.12
+    painter.drawRect(QtCore.QRectF(s * 0.78 - box, s * 0.8 - box, 2 * box, 2 * box))
+    painter.drawLine(QtCore.QPointF(c.x() + r * 0.72, c.y() + r * 0.72),
+                     QtCore.QPointF(s * 0.78 - box, s * 0.8 - box))
 
 
 def _draw_library(painter, accent, s, m):

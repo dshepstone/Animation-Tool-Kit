@@ -359,6 +359,47 @@ TOOL_REGISTRY = [
         ],
     },
     {
+        "id":        "temp_controls",
+        "label":     "Temp Controls",
+        "tooltip":   "Temporary controls that drive rig controls: animate in "
+                     "world, relative or group space, then bake down",
+        "module":    "temp_controls",
+        "launch_fn": "show",
+        "quick_fn":  "click",
+        "quick_tip": "Click: world-space temp controls for the selection<br>"
+                     "With only temp controls selected: bake them down",
+        "icon_file": "temp_controls.png",
+        "icon_key":  "temp_ctrl",
+        "group":     "viewport",
+        "version":   "1.0.0",
+        "expanded_default": False,
+        "context_actions": [
+            ("Create in World Space",         "create_world"),
+            ("Create Relative to Last Selected", "create_relative"),
+            ("Create Group Control",          "create_group"),
+            None,
+            ("Bake Down",                     "bake_down"),
+            ("Cancel (Keep Original Animation)", "cancel"),
+            ("Select All Temp Controls",      "select_all"),
+        ],
+        "variants": [
+            {"id": "relative", "label": "Temp Controls: Relative", "fn": "create_relative",
+             "badge": "relative", "tip": "Select the controls, then (last) the object "
+                                         "that carries them."},
+            {"id": "group", "label": "Temp Controls: Group", "fn": "create_group",
+             "badge": "group", "tip": "One group control moves, turns or scales "
+                                      "all the selected controls."},
+            {"id": "bake", "label": "Bake Down", "fn": "bake_down",
+             "badge": "bake", "tip": "Key the rig controls and remove the temp "
+                                     "controls (selected ones, else all)."},
+            {"id": "cancel", "label": "Cancel Temp Controls", "fn": "cancel",
+             "badge": "cancel", "tip": "Remove the temp controls and keep the "
+                                       "original animation."},
+            {"id": "select", "label": "Select Temp Controls", "fn": "select_all",
+             "badge": "selected", "tip": "Select every temp control in the scene."},
+        ],
+    },
+    {
         "id":        "arc_tracer",
         "label":     "Arc Tracer",
         "tooltip":   "Motion trails: read arcs, spacing and easing in the viewport",

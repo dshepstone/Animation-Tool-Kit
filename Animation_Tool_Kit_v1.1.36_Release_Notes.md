@@ -1,8 +1,32 @@
-# Animation Tool Kit 1.1.36 — Key Edit, new tangents and a tidier toolbar
+# Animation Tool Kit 1.1.36 — Temp Controls, Key Edit, new tangents and a tidier toolbar
 
-Two new tools, new actions in four existing tools, and a quicker way to choose
+Three new tools, new actions in four existing tools, and a quicker way to choose
 what the toolbar shows: every tool now starts collapsed, and any action button
 can be pinned to stay on the bar.
+
+## New: Temp Controls
+
+Animate a rig control in a different space for a while, then bake it back.
+Select rig controls and click the button: each one gets a temp control (an
+orb) that follows its animation, and the rig control is constrained to it.
+Move and key the temp control; when done, **Bake Down** keys the rig
+controls and removes the setup.
+
+- **World space** (the button's click): animate an FK hand or foot in world
+  space, or rework a COG path.
+- **Relative**: select the controls, then (last) the object that carries
+  them: a hand holding a prop, a character on a vehicle.
+- **Group**: one square control at the centre carries all the selected
+  controls: move, turn or scale them together.
+- **Bake Down**: keys the rig controls over the range (on the rig's key
+  times, or every frame; keys outside the range are kept). With only temp
+  controls selected, the button's click bakes them down.
+- **Cancel**: removes the setup and puts the original animation back.
+
+The range is the highlighted Time Slider range, else the playback range.
+Locked channels are left alone. Nothing in the rig is changed: the setup lives
+in `atkTempControls_grp`, and every action is one undo step. Right-click the
+button -> **Open Temp Controls** for the options window (keys on rig keys or every frame, range, size).
 
 ## New: Key Edit
 

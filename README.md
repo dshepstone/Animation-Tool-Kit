@@ -2,8 +2,9 @@
 
 Animation Tool Kit (ATK) Toolbar is a dockable Maya toolbar that installs and launches a curated set of animation, rigging, viewport, and pipeline tools.
 
-Version **1.1.36** adds **Key Edit** (copy, cut, paste, paste relative and
-delete keys, clear animation) and **Tumble Around Selection**, three new
+Version **1.1.36** adds **Temp Controls** (animate rig controls in world,
+relative or group space, then bake down), **Key Edit** (copy, cut, paste, paste relative and
+delete keys, clear animation), **Tumble Around Selection**, three new
 tangents in Tangent Tools (**Bounce**, **Flow**, **Cycle Match**), a
 **Pull / Push** slider in the Inbetweener, and **Reset All Channels** and
 **Reset Whole Character** in the Reset Tool. Every tool starts collapsed;
