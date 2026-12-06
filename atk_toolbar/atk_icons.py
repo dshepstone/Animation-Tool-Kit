@@ -176,6 +176,14 @@ def draw_badge(painter, badge, accent, size):
             painter.drawLine(QtCore.QPointF(x, c.y() - k), QtCore.QPointF(x, c.y() + k))
             painter.drawLine(QtCore.QPointF(x, c.y() - k), QtCore.QPointF(x - sx * k * 0.4, c.y() - k))
             painter.drawLine(QtCore.QPointF(x, c.y() + k), QtCore.QPointF(x - sx * k * 0.4, c.y() + k))
+    elif badge == "eye":
+        lid = QtGui.QPainterPath()
+        lid.moveTo(c.x() - k, c.y())
+        lid.quadTo(c.x(), c.y() - k * 1.1, c.x() + k, c.y())
+        lid.quadTo(c.x(), c.y() + k * 1.1, c.x() - k, c.y())
+        painter.drawPath(lid)
+        painter.setBrush(fg)
+        painter.drawEllipse(c, k * 0.32, k * 0.32)
     elif badge == "selected":
         painter.drawPolyline(QtGui.QPolygonF([
             QtCore.QPointF(c.x() - k, c.y()), QtCore.QPointF(c.x() - k * 0.2, c.y() + k * 0.7),
@@ -193,7 +201,7 @@ def draw_badge(painter, badge, accent, size):
 
 
 BADGES = ("plus", "minus", "camera", "offset", "tracking", "style", "range",
-          "selected", "dot")
+          "eye", "selected", "dot")
 
 
 def draw_expand_arrow(painter, rect, expanded, vertical=False, color=None):

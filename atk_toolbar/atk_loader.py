@@ -290,6 +290,7 @@ TOOL_REGISTRY = [
                      "Shift: create &middot; Ctrl: remove &middot; Ctrl+Shift: camera space<br>"
                      "Alt: offset &middot; Alt+Shift: orientation tracking<br>"
                      "Ctrl+Alt: range &middot; Ctrl+Alt+Shift: style<br>"
+                     "Eye button: hide / show all trails<br>"
                      "Right-click: options and every action",
         "icon_file": "arc_tracer.png",
         "icon_key":  "arc_trail",
@@ -303,6 +304,7 @@ TOOL_REGISTRY = [
             ("Create Trail",                "action_create"),
             ("Remove Trails",               "action_remove"),
             ("Remove All Trails",           "remove_all_trails"),
+            ("Hide / Show Trails",          "action_visibility"),
             None,
             ("Trail in Camera Space",       "action_camera"),
             ("Offset Trail / Snap Back",    "action_offset"),
@@ -312,6 +314,10 @@ TOOL_REGISTRY = [
             ("Cycle Style",                 "action_style"),
         ],
         "variants": [
+            {"id": "visibility", "label": "Hide / Show Arc Trails", "fn": "action_visibility",
+             "badge": "eye", "tip": "Hide every trail, or show them again. Hidden "
+                                    "trails are kept (with their settings) and stop "
+                                    "updating until shown."},
             {"id": "remove", "label": "Remove Arc Trails", "fn": "action_remove",
              "badge": "minus", "tip": "Remove the selected objects' trails (all trails "
                                       "with nothing selected).<br><i>Ctrl+Click</i>"},

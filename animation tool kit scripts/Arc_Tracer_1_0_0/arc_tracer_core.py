@@ -26,6 +26,12 @@ ACTIONS = (
     ("style",       "Cycle Arc Trail Style",       True,  True,  True),
 )
 
+# Actions with no modifier-click (every combination is taken): their own
+# toolbar button and a right-click menu item only.
+EXTRA_ACTIONS = (
+    ("visibility",  "Hide / Show Arc Trails"),
+)
+
 SHORTCUTS = {
     "create": "Shift+Click",
     "remove": "Ctrl+Click",
@@ -47,6 +53,9 @@ def action_for_modifiers(shift=False, ctrl=False, alt=False):
 
 def action_label(action):
     for name, label, _s, _c, _a in ACTIONS:
+        if name == action:
+            return label
+    for name, label in EXTRA_ACTIONS:
         if name == action:
             return label
     return action

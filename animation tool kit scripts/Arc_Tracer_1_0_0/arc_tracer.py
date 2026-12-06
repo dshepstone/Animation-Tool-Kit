@@ -17,12 +17,16 @@ Arc Tracer group is expanded on the toolbar, and a right-click menu item):
     Ctrl+Alt+Click          set the range (highlighted Time Slider range, or a menu)
     Ctrl+Alt+Shift+Click    cycle the trail style
 
+Hide / Show (the eye button, and the right-click menu) hides every trail
+without removing it, and shows them again.
+
 Trails are display only: they are never saved with the scene, and creating or
 removing them adds nothing to the undo queue.
 """
 
 import json
 import os
+import time
 
 import maya.cmds as cmds
 import maya.mel as mel
@@ -30,8 +34,9 @@ import maya.api.OpenMaya as om
 import maya.api.OpenMayaAnim as oma
 try:
     import maya.api.OpenMayaRender as omr
+    import maya.api.OpenMayaUI as omui
 except ImportError:                       # batch mode without the renderer
-    omr = None
+    omr = omui = None
 
 try:
     from PySide6 import QtCore, QtGui, QtWidgets
@@ -315,7 +320,10 @@ def _make_trail(target, mode="world", camera=None, tracker=None):
             cmds.setAttr("%s.%s" % (xform, attr), keyable=False, channelBox=False)
     _apply_display(xform, settings)
     _state.trails_changed()
-    refresh(xform)
+    if trails_hidden():
+        set_trails_visible(True)    # a new trail is meant to be seen
+    else:
+        refresh(xform)
     return xform
 
 
@@ -458,6 +466,7 @@ class _State(object):
         self.callbacks = []
         self.node_callbacks = []
         self.pending = False
+        self.last_flush = 0.0
         self.cache = {}
 
     def started(self):
@@ -468,7 +477,7 @@ class _State(object):
             return
         self.jobs.append(cmds.scriptJob(event=["timeChanged", _on_time_changed]))
         for event in ("Undo", "Redo"):
-            self.jobs.append(cmds.scriptJob(event=[event, schedule_refresh]))
+            self.jobs.append(cmds.scriptJob(event=[event, _on_undo_redo]))
         for event in ("SceneOpened", "NewSceneOpened"):
             self.jobs.append(cmds.scriptJob(event=[event, _on_new_scene]))
         try:
@@ -544,6 +553,32 @@ def schedule_refresh():
         cmds.evalDeferred(_flush, lowestPriority=True)
 
 
+# Maya's Undo/Redo events arrive a few hundred milliseconds after the undo,
+# by which time the curve and attribute callbacks have already updated the
+# trails; a refresh that recent makes the event's own refresh redundant.
+UNDO_SETTLE = 0.75
+
+
+def _on_undo_redo():
+    """Undo/Redo: refresh, unless the callbacks did already (one update,
+    not two, per undo)."""
+    if time.time() - _state.last_flush < UNDO_SETTLE:
+        return
+    schedule_refresh()
+
+
+def _redraw():
+    """Ask the viewports to redraw, so new trail points show at once rather
+    than at the next repaint (the update runs after Maya's own redraw)."""
+    try:
+        omui.M3dView.scheduleRefreshAllViews()
+    except Exception:
+        try:
+            cmds.refresh(currentView=False)
+        except Exception:
+            pass
+
+
 def _flush():
     _state.pending = False
     try:
@@ -551,11 +586,17 @@ def _flush():
             return
     except Exception:
         pass
+    if trails_hidden():
+        return                      # resampled when shown again
     refresh_all()
+    _state.last_flush = time.time()
+    _redraw()
 
 
 def _on_time_changed():
     """Camera-space and "around the current frame" trails follow the time."""
+    if trails_hidden():
+        return
     settings = get_settings()
     follow = settings["range_mode"] == "around"
     for trail in list_trails():
@@ -805,6 +846,42 @@ def cycle_style():
     _message("Style: %s." % core.style_label(settings["style"]))
 
 
+def trails_hidden():
+    """True while the trails are hidden with Hide / Show."""
+    try:
+        return cmds.objExists(GROUP) and not cmds.getAttr(GROUP + ".visibility")
+    except Exception:
+        return False
+
+
+def set_trails_visible(visible):
+    """Show or hide every trail at once, keeping them and their settings.
+
+    Hidden trails are not resampled (nothing to see), so showing them
+    brings them up to date first.
+    """
+    if not cmds.objExists(GROUP):
+        return
+    with _NoUndo():
+        cmds.setAttr(GROUP + ".visibility", bool(visible))
+    if visible:
+        refresh_all()
+        _state.last_flush = time.time()
+    _redraw()
+    _refresh_window()
+
+
+def toggle_visibility():
+    """Hide every trail, or show them again."""
+    if not list_trails():
+        _message("No trails to hide or show: select objects and click Arc Tracer.")
+        return
+    hide = not trails_hidden()
+    set_trails_visible(not hide)
+    _message("Trails hidden. Click Hide / Show again to bring them back." if hide
+             else "Trails shown.")
+
+
 # ---------------------------------------------------------------------------
 # Toolbar entry points
 # ---------------------------------------------------------------------------
@@ -817,6 +894,7 @@ _ACTIONS = {
     "tracking": lambda: tracking(),
     "range": lambda: set_range(),
     "style": cycle_style,
+    "visibility": toggle_visibility,
 }
 
 
@@ -868,6 +946,10 @@ def action_style():
     run("style")
 
 
+def action_visibility():
+    run("visibility")
+
+
 def remove_all_trails():
     n = remove_all()
     _message("Removed %d trail%s." % (n, "" if n == 1 else "s"))
@@ -907,6 +989,7 @@ _window = None
 
 HELP_ROWS = [(core.action_label(a), core.SHORTCUTS.get(a, "Click"))
              for a, _l, _s, _c, _alt in core.ACTIONS]
+HELP_ROWS += [(label, "Eye button") for _a, label in core.EXTRA_ACTIONS]
 
 
 def _maya_window():
@@ -1020,6 +1103,7 @@ if QtWidgets is not None:
             # Buttons
             row = QtWidgets.QHBoxLayout()
             for label, fn in (("Trail Selected", lambda: create()),
+                              ("Hide / Show", toggle_visibility),
                               ("Camera Space", camera_space),
                               ("Tracking", lambda: tracking()),
                               ("Remove All", remove_all_trails)):

@@ -122,7 +122,17 @@ class WiringTests(unittest.TestCase):
         actions = next(n for n in tree.body if isinstance(n, ast.Assign)
                        and getattr(n.targets[0], "id", "") == "_ACTIONS")
         keys = {k.value for k in actions.value.keys}
-        self.assertEqual(keys, {a[0] for a in core.ACTIONS})
+        self.assertEqual(keys, {a[0] for a in core.ACTIONS} | {a[0] for a in core.EXTRA_ACTIONS})
+        self.assertIn("action_visibility", funcs)
+        self.assertEqual(core.action_label("visibility"), "Hide / Show Arc Trails")
+
+    def test_undo_refreshes_once_and_redraws(self):
+        text = (TOOL / "arc_tracer.py").read_text(encoding="utf-8")
+        # The Undo/Redo events go through the de-duplicating handler, and
+        # every update asks the viewports to redraw.
+        self.assertIn('scriptJob(event=[event, _on_undo_redo])', text)
+        self.assertIn("scheduleRefreshAllViews", text)
+        self.assertIn("if trails_hidden():", text)
 
     def test_plugin_registers_the_node(self):
         text = (TOOL / "arc_tracer_node.py").read_text(encoding="utf-8")

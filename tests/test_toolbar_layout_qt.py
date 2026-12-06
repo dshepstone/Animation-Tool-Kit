@@ -290,11 +290,11 @@ class ToolbarLayoutWidgetTests(_FakeMayaCase):
         rest = [t["id"] for t in self.registry
                 if t["id"] not in ("timeline_ticks", "anim_snap", "saveplus")]
         # Expanded tools bring their variant buttons along: Tangent Tools'
-        # three quick tangents and Arc Tracer's seven actions.
+        # three quick tangents and Arc Tracer's eight actions.
         self.assertEqual([n for n in names if not n.startswith("atk_variant_")],
                          ["atk_tool_" + r for r in rest])
         self.assertEqual(sum(n.startswith("atk_variant_tangent_tools_") for n in names), 3)
-        self.assertEqual(sum(n.startswith("atk_variant_arc_tracer_") for n in names), 7)
+        self.assertEqual(sum(n.startswith("atk_variant_arc_tracer_") for n in names), 8)
 
     def test_folded_timeline_ticks_palette_keeps_its_strips(self):
         w = self.build("horizontal", preset="grouped")
@@ -360,7 +360,7 @@ class ToolbarLayoutWidgetTests(_FakeMayaCase):
         w = self.build("horizontal")
         names = [b.objectName() for b in w.findChildren(QtWidgets.QToolButton)]
         arc = [n for n in names if n.startswith("atk_variant_arc_tracer_")]
-        self.assertEqual(len(arc), 7)                     # expanded by default
+        self.assertEqual(len(arc), 8)                     # expanded by default
         self.assertFalse([n for n in names if n.startswith("atk_variant_reset_")])
         self.assertIsInstance(w._button_map["arc_tracer"], self.tb._ExpandableToolButton)
 
