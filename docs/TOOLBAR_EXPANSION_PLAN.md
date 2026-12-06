@@ -1,0 +1,31 @@
+# ATK toolbar expansion plan (1.1.36 onward)
+
+Ten requests, built in order of effort. Every tool is an original ATK
+design: our own names, icons and UI, nothing copied from other toolkits.
+
+## Phase 1: quick wins (ZIP for testing: 1.1.36)
+
+| # | Request | ATK design | Where |
+|---|---|---|---|
+| A | Add / remove tools like other bars | Right-click any tool: **Hide This Tool**. Right-click the ATK settings button: **Tools** menu with a tick per tool, grouped, plus **Show All Tools**. Right-click an expandable tool: **Buttons** menu with a tick per action button, so each one can be hidden. | `atk_toolbar.py`, `atk_layout.py` (`hidden_variants`) |
+| B | Copy / cut / paste / delete keys, clear animation | New **Key Edit** tool. One button (Copy) plus action buttons: Cut, Paste, Paste Relative, Delete, Clear Animation. Each works on the keys selected in the Graph Editor, else the highlighted Time Slider range, else the current frame of the selected objects. Paste replaces keys in the pasted span; Paste Relative offsets the pasted keys to start from the current values. | new `Key_Edit_1_0_0/key_edit.py` |
+| C | Tumble around selection | New **Tumble Around Selection** toggle (button lit while on). Turns on Maya's tumble "auto-set pivot" for every tumble tool and restores the old setting when switched off. Remembered between sessions. | new `Tumble_Selection_1_0_0/tumble_selection.py` |
+| D | Expand the Reset tool | Reset Tool becomes expandable (collapsed by default): Translate, Rotate, Scale, **All Channels** (every keyable channel back to its default, custom attributes included) and **Whole Character** (every control of the selected rig). Defaults come from Character Snapshot's stored rest pose when there is one, else Maya's attribute defaults. | `transform_reset_tool.py` |
+| E | Bounce tangent | Tangent Tools action: sharp, no-ease tangents for contacts. Click = both sides; right-click menu: In only (shark fin), Out only. | `tangent_tools/core.py` |
+| F | Flow tangent | Tangent Tools action: each key's slope follows its neighbours (momentum kept, overshoot allowed). For tails, hair and follow-through. | `tangent_tools/core.py` |
+| G | Cycle match tangent | Tangent Tools action: makes the last key's tangent match the first key's so a cycle loops without a hitch. Shift+click matches the first key to the last. | `tangent_tools/core.py` |
+| H | Pull / push keys (amp / deamp) | New **PP** mode on the Inbetweener slider (window and toolbar slider). Scales the selected keys away from (push) or toward (pull) the straight line between the keys either side; fully left makes them linear. | `vertex_tweener.py` |
+
+Phase 1 ships as a test ZIP built from the branch (not released).
+
+## Phase 2: larger tools (after phase 1 is tested)
+
+| # | Request | Notes |
+|---|---|---|
+| I | Micro control | ATK already has **Micro Manipulator**. Phase 2 adds a one-click on/off variant (precision drag without opening the window) once you say what you miss in the current tool. |
+| J | Temp Controls | Temporary animation controls that drive rig controls through constraints: world, object, relative and grab/release spaces, group controls, bake down when done. About 2 weeks; needs a design pass first. |
+
+## Not in scope
+
+Master Spline, curve sliders beyond Pull / Push, Space Switcher: see the
+animBot comparison notes in the conversation.
