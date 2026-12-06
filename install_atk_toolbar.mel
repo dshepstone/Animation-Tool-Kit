@@ -261,6 +261,26 @@ global proc atk__install()
     atk__copyPyDir($srcPkgDir, $dstPkgDir);
     print ("// Package -> " + $dstPkgDir + "\n");
 
+    // Release notes of this version, shown by the "Installation complete"
+    // dialog and by "What's New" in the toolbar's settings menu later on.
+    string $notesPy = "";
+    $notesPy += "import os, re, shutil\n";
+    $notesPy += "src_dir = r\"" + $installDir + "\"\n";
+    $notesPy += "dst_dir = r\"" + $dstPkgDir + "\"\n";
+    $notesPy += "init = open(os.path.join(src_dir, 'atk_toolbar', '__init__.py'), encoding='utf-8').read()\n";
+    $notesPy += "ver = re.search(r'__version__\\s*=\\s*\"([^\"]+)\"', init).group(1)\n";
+    $notesPy += "name = 'Animation_Tool_Kit_v%s_Release_Notes.md' % ver\n";
+    $notesPy += "for old in os.listdir(dst_dir):\n";
+    $notesPy += "    if old.startswith('Animation_Tool_Kit_v') and old.endswith('_Release_Notes.md'):\n";
+    $notesPy += "        os.remove(os.path.join(dst_dir, old))\n";
+    $notesPy += "if os.path.isfile(os.path.join(src_dir, name)):\n";
+    $notesPy += "    shutil.copy2(os.path.join(src_dir, name), os.path.join(dst_dir, name))\n";
+    $notesPy += "    print('  Copied:', name)\n";
+    $notesPy += "else:\n";
+    $notesPy += "    print('  Release notes not found (skipped):', name)\n";
+    if (catch(`python $notesPy`))
+        warning("ATK Toolbar: could not copy the release notes; the What's New dialog will link to GitHub instead.");
+
     // ---- 2. Copy ATK_icon.png to Maya icons dir --------------------------------
     print "// Copying toolbar icon:\n";
     string $srcIcon = $srcPkgDir + "/icons/" + $iconFile;
@@ -686,17 +706,26 @@ global proc atk__finishInstall()
     print ("// Shelf    -> " + $currentShelf + "\n");
     print ("// ============================================================\n");
 
-    confirmDialog
-        -title   ($toolName + " Installed Successfully")
-        -message ("The Animation Tool Kit Toolbar is ready to use!\n\n"
-                  + "What was installed:\n"
-                  + "  -  Toolbar package:  " + $dstPkgDir + "\n"
-                  + "  -  Tool scripts and icons copied to your Maya preferences\n"
-                  + "  -  \"ATK\" button added to the \"" + $currentShelf + "\" shelf\n\n"
-                  + "Getting started:\n"
-                  + "Click the ATK shelf button to show or hide the toolbar.\n"
-                  + "Hover over any toolbar icon to see what the tool does.")
-        -button  "Let's Animate!";
+    // "Installation complete" dialog with this version's release notes.
+    // Falls back to a plain Maya dialog if the Qt dialog cannot open.
+    string $dialogPy = "";
+    $dialogPy += "from atk_toolbar import atk_whats_new as _atk_new\n";
+    $dialogPy += "_atk_new.show(installed=True, shelf=r\"" + $currentShelf + "\")\n";
+    if (catch(`python $dialogPy`))
+    {
+        confirmDialog
+            -title   ($toolName + " Installed Successfully")
+            -message ("The Animation Tool Kit Toolbar is ready to use!\n\n"
+                      + "What was installed:\n"
+                      + "  -  Toolbar package:  " + $dstPkgDir + "\n"
+                      + "  -  Tool scripts and icons copied to your Maya preferences\n"
+                      + "  -  \"ATK\" button added to the \"" + $currentShelf + "\" shelf\n\n"
+                      + "Getting started:\n"
+                      + "Click the ATK shelf button to show or hide the toolbar.\n"
+                      + "Hover over any toolbar icon to see what the tool does.\n\n"
+                      + "What's new: https://shepstone.ca/software")
+            -button  "Let's Animate!";
+    }
 }
 
 // Run immediately on drag-and-drop

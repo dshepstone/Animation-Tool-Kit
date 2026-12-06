@@ -559,6 +559,16 @@ def _toolbar_is_floating():
         return True
 
 
+def _show_whats_new():
+    """Settings menu: open the What's New dialog for the installed version."""
+    try:
+        from . import atk_whats_new
+        importlib.reload(atk_whats_new)
+        atk_whats_new.show(installed=False)
+    except Exception as exc:
+        cmds.warning("ATK Toolbar: could not open What's New: {}".format(exc))
+
+
 def _undock_toolbar():
     """Float the workspaceControl if it is currently docked."""
     if not cmds.workspaceControl(WORKSPACE_NAME, exists=True):
@@ -1778,6 +1788,7 @@ class ATKToolbarWidget(QtWidgets.QWidget):
         dock_act.setEnabled(is_floating)
 
         menu.addSeparator()
+        menu.addAction("What's New in ATK {}".format(VERSION), _show_whats_new)
         menu.addAction("About Animation Tool Kit", self._show_about)
         menu.exec(btn.mapToGlobal(pos))
 

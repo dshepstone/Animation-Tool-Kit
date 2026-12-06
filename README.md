@@ -105,6 +105,17 @@ If that file is missing, it falls back to:
 - The installer copies files into Maya user preference/script locations (per-user install).
 - If a tool file or icon is missing, Maya will show a warning and continue installing the rest.
 
+## Installation complete dialog (maintainers)
+
+After installing, the installer opens an "Installation complete" window with
+the version, release date and this version's release notes
+(`Animation_Tool_Kit_vX.Y.Z_Release_Notes.md`, copied into the installed
+`atk_toolbar` package), plus links to the GitHub release notes and
+[shepstone.ca/software](https://shepstone.ca/software). Right-click the
+toolbar's gear button and choose **What's New** to open it again. For each
+release, set `__release_date__` (YYYY-MM-DD) next to `__version__` in
+`atk_toolbar/__init__.py`.
+
 ## Gumroad release updates (maintainers)
 
 Publishing a GitHub release runs
