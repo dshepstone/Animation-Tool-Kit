@@ -34,6 +34,11 @@ Hold a modifier key when you click for the other actions:
 - **Ctrl+Alt+Shift+Click**: cycle the **style**: line and dots, dots only
   (with frame numbers on keys), line only, fading
 
+**Hide / Show** (the eye button among the expanded Arc Tracer buttons, and
+the right-click menu) hides every trail without removing it, and shows them
+again. Hidden trails keep their settings and stop updating until shown;
+creating a new trail shows them again.
+
 Right-click the button for every action and the **Options** window (range,
 sample step, line width, dot size, draw on top, frame numbers, tracker axis
 and a list of the shortcuts).
@@ -45,13 +50,24 @@ button. Click the arrow to show the actions as their own buttons beside the
 tool, and again to fold them away. Right-click a tool for **Expand / Collapse
 ... Buttons** too. The choice is remembered.
 
-- **Arc Tracer**: remove, create, camera space, offset, orientation tracking,
-  style and range (expanded on a new install)
+- **Arc Tracer**: hide / show, remove, create, camera space, offset,
+  orientation tracking, style and range (collapsed on a new install: click
+  the arrow on its button to show them)
 - **Tangent Tools**: Auto Spline, Linear and Stepped (expanded, as before)
 - **Reset Tool**: reset translate, rotate or scale
 - **Mirror Pose**: mirror the selected controls only
 
 Expanded buttons also appear in group and More pop-outs.
+
+## Fixes
+
+- The installer finishes on a busy Maya too: in some sessions (seen in
+  Maya 2027.1) the toolbar did not open and the Installation complete window
+  never appeared after the drag and drop.
+- Arc Tracer trails draw in Maya 2027: the trail node read its points as an
+  empty list, so nothing showed.
+- After an undo, Arc Tracer updates the trails once (not twice) and redraws
+  the viewport straight away.
 
 ## Installation complete window
 

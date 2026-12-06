@@ -5,7 +5,8 @@ Animation Tool Kit (ATK) Toolbar is a dockable Maya toolbar that installs and la
 Version **1.1.35** adds **Arc Tracer**, motion trails for reading arcs,
 spacing and easing in the viewport: click to trail the selection, and hold
 Shift, Ctrl or Alt for camera-space trails, offset trails, orientation
-tracking, range and style. Tools with several actions (Arc Tracer, Tangent
+tracking, range and style, and the eye button hides or shows every trail.
+Tools with several actions (Arc Tracer, Tangent
 Tools, Reset Tool, Mirror Pose) can now expand their actions into buttons on
 the bar and collapse them again: click the small arrow in the corner of the
 tool's button. After installing, a window shows what is new in the release.

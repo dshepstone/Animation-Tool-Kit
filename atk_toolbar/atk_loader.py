@@ -298,7 +298,9 @@ TOOL_REGISTRY = [
         "version":   "1.0.0",
         "maya_plugin": "arc_tracer_node.py",
         "extra_modules": ["arc_tracer_core", "arc_tracer_node"],
-        "expanded_default": True,
+        # Collapsed on a new install: one button; the arrow in its corner
+        # (or right-click) shows the eight action buttons.
+        "expanded_default": False,
         "context_actions": [
             ("Toggle Trail on Selection",   "click"),
             ("Create Trail",                "action_create"),
