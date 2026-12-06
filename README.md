@@ -2,16 +2,14 @@
 
 Animation Tool Kit (ATK) Toolbar is a dockable Maya toolbar that installs and launches a curated set of animation, rigging, viewport, and pipeline tools.
 
-Version **1.1.35** adds **Arc Tracer**, motion trails for reading arcs,
-spacing and easing in the viewport: click to trail the selection, and hold
-Shift, Ctrl or Alt for camera-space trails, offset trails, orientation
-tracking, range and style, and the eye button hides or shows every trail.
-Tools with several actions (Arc Tracer, Tangent
-Tools, Reset Tool, Mirror Pose) can now expand their actions into buttons on
-the bar and collapse them again: click the small arrow in the corner of the
-tool's button. After installing, a window shows what is new in the release.
-It keeps everything from 1.1.34.
-See [release notes](Animation_Tool_Kit_v1.1.35_Release_Notes.md).
+Version **1.1.36** adds **Key Edit** (copy, cut, paste, paste relative and
+delete keys, clear animation) and **Tumble Around Selection**, three new
+tangents in Tangent Tools (**Bounce**, **Flow**, **Cycle Match**), a
+**Pull / Push** slider in the Inbetweener, and **Reset All Channels** and
+**Reset Whole Character** in the Reset Tool. Right-click any tool to hide
+it from the bar, or the settings button -> **Tools** to tick tools and
+their buttons on and off. It keeps everything from 1.1.35.
+See [release notes](Animation_Tool_Kit_v1.1.36_Release_Notes.md).
 
 For an existing video, use **Output → Destination → Force overwrite existing
 output**, or choose a different filename. Failed encoding preserves the old video.

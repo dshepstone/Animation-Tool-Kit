@@ -15,10 +15,12 @@ Two versioned JSON strings, kept in Maya optionVars by the toolbar:
      "group_open": {"timing": false, ...},
      "custom_groups": [{"name": "Blocking", "tools": [...], "open": false}],
      "lines": 1, "valign": "top",
-     "expanded": {"arc_tracer": true, ...}}
+     "expanded": {"arc_tracer": true, ...},
+     "hidden_variants": {"arc_tracer": ["style", ...], ...}}
 
 ``expanded`` says which tools with variant buttons (registry ``variants``)
-show those buttons beside them on the bar.
+show those buttons beside them on the bar; ``hidden_variants`` lists the
+variant buttons the user took off the bar (right-click -> Buttons).
 
 Icon size and the horizontal alignment keep their own optionVars
 (``atk_toolbar_icon_size``, ``atk_toolbar_icon_alignment``); ``valign`` is
@@ -151,12 +153,18 @@ def default_expanded(registry):
             for t in registry if t.get("variants")}
 
 
+def visible_variants(tool, settings):
+    """The tool's variant buttons the user has not hidden, in order."""
+    hidden = ((settings or {}).get("hidden_variants") or {}).get(tool["id"]) or ()
+    return [v for v in tool.get("variants", ()) if v["id"] not in hidden]
+
+
 def variant_slots(registry, settings):
     """Extra button slots that expanded tools take: ``{tool_id: n}``."""
     expanded = (settings or {}).get("expanded") or {}
     out = {}
     for t in registry:
-        variants = t.get("variants")
+        variants = visible_variants(t, settings)
         if variants and expanded.get(t["id"], bool(t.get("expanded_default"))):
             out[t["id"]] = len(variants)
     return out
@@ -176,6 +184,7 @@ def default_settings(registry, group_order=None):
         "lines": 1,
         "valign": "top",
         "expanded": default_expanded(registry),
+        "hidden_variants": {},
     }
 
 
@@ -232,6 +241,14 @@ def normalize_settings(data, registry, group_order=None):
         for tid in out["expanded"]:
             if isinstance(expanded.get(tid), bool):
                 out["expanded"][tid] = expanded[tid]
+
+    hidden_variants = data.get("hidden_variants")
+    if isinstance(hidden_variants, dict):
+        for t in registry:
+            known_v = {v["id"] for v in t.get("variants", ())}
+            ids = _clean_ids(hidden_variants.get(t["id"]), known_v)
+            if ids:
+                out["hidden_variants"][t["id"]] = ids
 
     group_open = data.get("group_open")
     if isinstance(group_open, dict):

@@ -1,0 +1,71 @@
+# Animation Tool Kit 1.1.36 — Key Edit, new tangents and a tidier toolbar
+
+Two new tools, new actions in four existing tools, and a quicker way to choose
+what the toolbar shows.
+
+## New: Key Edit
+
+One button for everyday key editing. Click it to **copy keys**; its action
+buttons beside it **cut**, **paste**, **paste relative**, **delete** and
+**clear animation**. Each one works on:
+
+1. the range highlighted (Shift-drag) on the Time Slider, else
+2. the keys selected in the Graph Editor or Dope Sheet, else
+3. the key on the current frame of the selected objects.
+
+Channels highlighted in the Channel Box narrow it to those channels.
+
+- **Paste** lands on the current frame (or the start of the highlighted range)
+  and replaces the keys in the span it covers.
+- **Paste Relative** also shifts each pasted curve so it starts from the
+  current pose: add a copied motion on top of a different pose.
+- **Clear Animation** removes every key of the selection.
+
+Every action is one undo step.
+
+## New: Tumble Around Selection
+
+Click once and the camera tumbles around whatever is selected, with no need to
+press F first; click again to go back to how Maya tumbled before. Uses Maya's
+own tumble settings and is remembered between sessions.
+
+## Tangent Tools: Bounce, Flow and Cycle Match
+
+- **Bounce**: sharp tangents with no ease, for contacts that hit hard.
+  Right-click the Tangent Tools button for **In only** (shark fin) or **Out
+  only**.
+- **Flow**: each key's tangent follows the keys either side, so motion carries
+  through instead of settling (small overshoots allowed). Good for tails, hair
+  and follow-through.
+- **Cycle Match**: the last key takes the first key's tangent so a cycle loops
+  without a hitch. Shift+click, or select the first key, to match the first
+  key to the last instead.
+
+## Inbetweener: Pull / Push
+
+A new **PP** slider in the Inbetweener window and the toolbar slider. It
+softens (pull) or strengthens (push) the motion: the selected keys move toward
+or away from the straight line joining the keys either side. Fully left makes
+the keys linear; fully right doubles their distance from the line.
+
+## Reset Tool: All Channels and Whole Character
+
+The Reset Tool's button now starts collapsed; the arrow in its corner shows
+Translate, Rotate, Scale and two new actions:
+
+- **Reset All Channels**: every keyable channel of the selection, custom
+  attributes too, back to its rest value.
+- **Reset Whole Character**: select any control and every control of that
+  character goes back to its rest pose.
+
+Rest values come from Character Snapshot when the rig has one, else from
+Maya's attribute defaults.
+
+## Toolbar: choose what it shows
+
+- Right-click any tool: **Hide ... From Toolbar**.
+- Right-click an action button: **Hide "..." Button**; the **Buttons** menu
+  ticks each of the tool's action buttons on or off.
+- Right-click the settings button: **Tools** lists every tool, grouped, with a
+  tick to show or hide it, plus **Tool Buttons** and **Show All Tools and
+  Buttons**.

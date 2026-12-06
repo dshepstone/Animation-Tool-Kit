@@ -122,8 +122,18 @@ TOOL_REGISTRY = [
         "icon_file": "curveTool.png",
         "icon_key":  "tween",
         "group":     "timing",
-        "version":   "1.0.1",
+        "version":   "1.1.0",
         "expanded_default": True,
+        "context_actions": [
+            ("Bounce Tangent (Both Sides)",   "bounce_tangent"),
+            ("Bounce In Tangent (Shark Fin)", "bounce_in_tangent"),
+            ("Bounce Out Tangent",            "bounce_out_tangent"),
+            None,
+            ("Flow Tangent",                  "flow_tangent"),
+            None,
+            ("Cycle Match: Last Key to First", "cycle_match_tangent"),
+            ("Cycle Match: First Key to Last", "cycle_match_first"),
+        ],
         "variants": [
             {"id": "auto_legacy", "label": "Auto Spline (Legacy)", "icon_file": "AutoSpline.png",
              "module": "tangent_tools.core", "fn": "set_tangent_type", "args": ["auto_legacy"],
@@ -140,6 +150,58 @@ TOOL_REGISTRY = [
              "tip": "Set keys to Stepped tangents: the highlighted Time Slider "
                     "range, else the keys selected in the Graph Editor, else the "
                     "key on the current frame."},
+            {"id": "bounce", "label": "Bounce Tangent", "badge": "bounce",
+             "module": "tangent_tools.core", "fn": "bounce_tangent",
+             "tip": "Sharp tangents with no ease, for contacts that hit hard. Right-click "
+                    "for In only (shark fin) or Out only. " "Works on the highlighted Time Slider range, else the keys selected in the Graph Editor, else the current frame of the selection."},
+            {"id": "flow", "label": "Flow Tangent", "badge": "flow",
+             "module": "tangent_tools.core", "fn": "flow_tangent",
+             "tip": "Tangents follow the keys either side so the motion carries through "
+                    "(small overshoots allowed). Good for tails and follow-through. " "Works on the highlighted Time Slider range, else the keys selected in the Graph Editor, else the current frame of the selection."},
+            {"id": "cycle", "label": "Cycle Match Tangent", "badge": "cycle",
+             "module": "tangent_tools.core", "fn": "cycle_match_tangent",
+             "tip": "The last key takes the first key's tangent so the cycle loops "
+                    "without a hitch.<br><i>Shift+Click: the first key takes the last's.</i>"},
+        ],
+    },
+    {
+        "id":        "key_edit",
+        "label":     "Key Edit",
+        "tooltip":   "Copy, cut, paste and delete keys, and clear animation",
+        "module":    "key_edit",
+        "launch_fn": "show",
+        "quick_fn":  "copy_keys",
+        "quick_tip": "Click: copy keys<br>" "Works on the highlighted Time Slider range, else the keys selected in the Graph Editor, else the current frame of the selection."
+                     "<br>Right-click: every key action",
+        "icon_file": "key_edit.png",
+        "icon_key":  "key_edit",
+        "group":     "timing",
+        "version":   "1.0.0",
+        "expanded_default": True,
+        "context_actions": [
+            ("Copy Keys",           "copy_keys"),
+            ("Cut Keys",            "cut_keys"),
+            ("Paste Keys",          "paste_keys"),
+            ("Paste Keys Relative", "paste_keys_relative"),
+            ("Delete Keys",         "delete_keys"),
+            None,
+            ("Clear Animation",     "clear_animation"),
+        ],
+        "variants": [
+            {"id": "cut", "label": "Cut Keys", "fn": "cut_keys", "badge": "cut",
+             "tip": "Copy the keys, then remove them. " "Works on the highlighted Time Slider range, else the keys selected in the Graph Editor, else the current frame of the selection."},
+            {"id": "paste", "label": "Paste Keys", "fn": "paste_keys", "badge": "paste",
+             "tip": "Paste at the current frame (or the start of the highlighted range) "
+                    "onto the selection, replacing the keys in the span it covers."},
+            {"id": "paste_relative", "label": "Paste Keys Relative", "fn": "paste_keys_relative",
+             "badge": "paste_rel",
+             "tip": "Paste, then shift each pasted curve so it starts from the current "
+                    "pose: adds a copied motion on top of a different pose."},
+            {"id": "delete", "label": "Delete Keys", "fn": "delete_keys", "badge": "delete",
+             "tip": "Remove the keys (clipboard untouched). " "Works on the highlighted Time Slider range, else the keys selected in the Graph Editor, else the current frame of the selection."},
+            {"id": "clear", "label": "Clear Animation", "fn": "clear_animation", "badge": "clear",
+             "tip": "Remove every key of the selected objects (or of the channels "
+                    "highlighted in the Channel Box)."},
         ],
     },
     {
@@ -280,6 +342,23 @@ TOOL_REGISTRY = [
         "version":   "2.2.0",
     },
     {
+        "id":        "tumble_selection",
+        "label":     "Tumble Around Selection",
+        "tooltip":   "Orbit the camera around the selection without framing it first",
+        "module":    "tumble_selection",
+        "launch_fn": "toggle",
+        "quick_tip": "Click: on / off (remembered between sessions)",
+        "startup_fn": "restore_saved_state",
+        "icon_file": "tumble_selection.png",
+        "icon_key":  "tumble",
+        "group":     "viewport",
+        "version":   "1.0.0",
+        "context_actions": [
+            ("Tumble Around Selection: On",  "turn_on"),
+            ("Tumble Around Selection: Off", "turn_off"),
+        ],
+    },
+    {
         "id":        "arc_tracer",
         "label":     "Arc Tracer",
         "tooltip":   "Motion trails: read arcs, spacing and easing in the viewport",
@@ -408,12 +487,17 @@ TOOL_REGISTRY = [
             ("Reset Rotate",         "reset_rotate"),
             ("Reset Scale",          "reset_scale"),
             None,
+            ("Reset All Channels (Rest Pose)", "reset_all_channels"),
+            ("Reset Whole Character",          "reset_character"),
+            None,
             ("Setup / Edit Hotkeys...", "show_hotkey_setup"),
         ],
         "icon_file": "reset_icon.png",
         "icon_key":  "reset",
         "group":     "rigging",
-        "version":   "2.0.2",
+        "version":   "2.1.0",
+        # Collapsed on a new install; the corner arrow shows the buttons.
+        "expanded_default": False,
         "variants": [
             {"id": "translate", "label": "Reset Translate", "fn": "reset_translate",
              "badge": "T", "tip": "Reset translate on the selection."},
@@ -421,6 +505,13 @@ TOOL_REGISTRY = [
              "badge": "R", "tip": "Reset rotate on the selection."},
             {"id": "scale", "label": "Reset Scale", "fn": "reset_scale",
              "badge": "S", "tip": "Reset scale on the selection."},
+            {"id": "channels", "label": "Reset All Channels", "fn": "reset_all_channels",
+             "badge": "all", "tip": "Every keyable channel of the selection, custom "
+                                    "attributes too, back to the rig's rest pose "
+                                    "(Character Snapshot) or Maya's attribute default."},
+            {"id": "character", "label": "Reset Whole Character", "fn": "reset_character",
+             "badge": "character", "tip": "Select any control: every control of that "
+                                          "character goes back to its rest pose."},
         ],
     },
     {

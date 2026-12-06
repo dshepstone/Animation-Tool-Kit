@@ -16,6 +16,8 @@ on the selected objects.
 """
 from __future__ import absolute_import, division, print_function
 
+import math
+
 import maya.cmds as cmds
 import maya.mel as mel
 
@@ -260,6 +262,188 @@ def set_tangent_type(kind):
             .format(len(errors), errors[0])
         )
     return changed
+
+
+# ---------------------------------------------------------------------------
+# Shaped tangents: bounce, flow and cycle match
+# ---------------------------------------------------------------------------
+
+BOUNCE_SIDES = ("both", "in", "out")
+
+
+def bounce_tangent(side="both"):
+    """Sharp, no-ease tangents: each targeted key points straight at its
+    neighbours, so a contact "hits the wall" with no cushion.
+
+    ``side`` is ``"both"``, ``"in"`` (shark fin: sharp arrival, eased
+    departure) or ``"out"``. Targets as :func:`resolve_tangent_targets`.
+    """
+    if side not in BOUNCE_SIDES:
+        raise ValueError("Unknown side: {0}".format(side))
+    flags = {}
+    if side in ("both", "in"):
+        flags["inTangentType"] = "linear"
+    if side in ("both", "out"):
+        flags["outTangentType"] = "linear"
+    return _edit_targets(flags, "atkBounceTangent")
+
+
+def bounce_in_tangent():
+    return bounce_tangent("in")
+
+
+def bounce_out_tangent():
+    return bounce_tangent("out")
+
+
+def _edit_targets(flags, chunk):
+    scope, targets = resolve_tangent_targets()
+    if not targets:
+        cmds.warning("Tangent Tools: " + _SCOPE_EMPTY_MESSAGES[scope])
+        return 0
+    changed = 0
+    cmds.undoInfo(openChunk=True, chunkName=chunk)
+    try:
+        for curve, times in targets.items():
+            for t in times:
+                try:
+                    cmds.keyTangent(curve, edit=True, time=(t, t), **flags)
+                    changed += 1
+                except Exception:
+                    pass
+    finally:
+        cmds.undoInfo(closeChunk=True)
+    return changed
+
+
+def flow_slopes(times, values):
+    """Slope (value per frame) through each key from its two neighbours.
+
+    The tangent of a key follows the line from the key before it to the key
+    after it, so motion carries through the key instead of settling on it
+    (overshoots allowed). End keys use their one neighbour.
+    """
+    n = len(times)
+    slopes = []
+    for i in range(n):
+        if n < 2:
+            slopes.append(0.0)
+            continue
+        a, b = max(i - 1, 0), min(i + 1, n - 1)
+        dt = float(times[b] - times[a])
+        slopes.append((values[b] - values[a]) / dt if dt else 0.0)
+    return slopes
+
+
+def slope_to_angle(slope):
+    """Graph Editor tangent angle (degrees) for a value-per-frame slope."""
+    return math.degrees(math.atan(slope))
+
+
+def flow_tangent():
+    """Flowing tangents on the targeted keys: momentum from the neighbouring
+    keys carries through (good for tails, hair, follow-through)."""
+    scope, targets = resolve_tangent_targets()
+    if not targets:
+        cmds.warning("Tangent Tools: " + _SCOPE_EMPTY_MESSAGES[scope])
+        return 0
+    changed = 0
+    cmds.undoInfo(openChunk=True, chunkName="atkFlowTangent")
+    try:
+        for curve, wanted in targets.items():
+            times = cmds.keyframe(curve, query=True, timeChange=True) or []
+            values = cmds.keyframe(curve, query=True, valueChange=True) or []
+            if len(times) < 2:
+                continue
+            wanted = set(round(t, 4) for t in wanted)
+            for t, slope in zip(times, flow_slopes(times, values)):
+                if round(t, 4) not in wanted:
+                    continue
+                angle = slope_to_angle(slope)
+                try:
+                    cmds.keyTangent(curve, edit=True, time=(t, t), lock=True)
+                    cmds.keyTangent(curve, edit=True, time=(t, t),
+                                    inAngle=angle, outAngle=angle)
+                    changed += 1
+                except Exception:
+                    pass
+    finally:
+        cmds.undoInfo(closeChunk=True)
+    return changed
+
+
+def _shift_held():
+    try:
+        try:
+            from PySide6 import QtCore, QtWidgets
+        except ImportError:
+            from PySide2 import QtCore, QtWidgets
+        mods = QtWidgets.QApplication.keyboardModifiers()
+        return bool(mods & QtCore.Qt.ShiftModifier)
+    except Exception:
+        return False
+
+
+def cycle_match_curves():
+    """``{curve: reverse}``: the curves Cycle Match works on and whether to
+    match the first key to the last instead of the last to the first.
+
+    Keys selected in the Graph Editor pick the curves; selecting a curve's
+    first key (and not its last) matches the first key. Otherwise every
+    curve the Time Slider shows for the selection.
+    """
+    out = {}
+    selected = _selected_keys()
+    if selected:
+        for curve, times in selected.items():
+            all_times = cmds.keyframe(curve, query=True, timeChange=True) or []
+            if len(all_times) < 2:
+                continue
+            first, last = all_times[0], all_times[-1]
+            out[curve] = (first in times) and (last not in times)
+        return out
+    for curve in _timeline_curves(_time_slider()):
+        out[curve] = False
+    return out
+
+
+def cycle_match_tangent(reverse=None):
+    """Make a cycle loop smoothly: the last key takes the first key's
+    tangent (Shift+click, or select the first key: the first takes the
+    last's)."""
+    shift = _shift_held() if reverse is None else bool(reverse)
+    curves = cycle_match_curves()
+    if not curves:
+        cmds.warning("Tangent Tools: select animated objects or keys to cycle-match.")
+        return 0
+    changed = 0
+    cmds.undoInfo(openChunk=True, chunkName="atkCycleMatchTangent")
+    try:
+        for curve, rev in curves.items():
+            times = cmds.keyframe(curve, query=True, timeChange=True) or []
+            if len(times) < 2:
+                continue
+            rev = rev != shift
+            src, dst = (times[-1], times[0]) if rev else (times[0], times[-1])
+            q = lambda **f: cmds.keyTangent(curve, query=True, time=(src, src), **f)[0]
+            edit = {"inAngle": q(inAngle=True), "outAngle": q(outAngle=True)}
+            try:
+                if cmds.keyTangent(curve, query=True, weightedTangents=True)[0]:
+                    edit["inWeight"] = q(inWeight=True)
+                    edit["outWeight"] = q(outWeight=True)
+                cmds.keyTangent(curve, edit=True, time=(dst, dst), lock=False)
+                cmds.keyTangent(curve, edit=True, time=(dst, dst), **edit)
+                changed += 1
+            except Exception:
+                pass
+    finally:
+        cmds.undoInfo(closeChunk=True)
+    return changed
+
+
+def cycle_match_first():
+    """Match the first key's tangent to the last key's."""
+    return cycle_match_tangent(reverse=True)
 
 
 def set_weighted(weighted):

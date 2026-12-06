@@ -64,7 +64,7 @@ from . import atk_settings
 # ---------------------------------------------------------------------------
 WORKSPACE_NAME = "ATKToolbar"
 TOOLBAR_LABEL  = "Animation Tool Kit"
-VERSION        = "1.1.35"
+VERSION        = "1.1.36"
 
 # optionVar keys mirrored from atk_settings
 _OPT_ICON_SIZE       = atk_settings.OPT_ICON_SIZE
@@ -302,6 +302,39 @@ def _set_tool_expanded(tool_id, expanded):
     """Show or hide a tool's variant buttons on the bar."""
     settings = atk_loader.get_layout_settings()
     settings.setdefault("expanded", {})[tool_id] = bool(expanded)
+    atk_loader.save_layout_settings(settings)
+    atk_settings.refresh_open_dialog()
+    QtCore.QTimer.singleShot(0, rebuild_current)
+
+
+def _visible_variants(tool):
+    return atk_layout.visible_variants(tool, atk_loader.get_layout_settings())
+
+
+def _set_variant_visible(tool_id, variant_id, visible):
+    """Put one of a tool's action buttons on the bar or take it off."""
+    settings = atk_loader.get_layout_settings()
+    hidden_map = settings.setdefault("hidden_variants", {})
+    hidden = [v for v in hidden_map.get(tool_id, []) if v != variant_id]
+    if not visible:
+        hidden.append(variant_id)
+    hidden_map[tool_id] = hidden
+    atk_loader.save_layout_settings(settings)
+    atk_settings.refresh_open_dialog()
+    QtCore.QTimer.singleShot(0, rebuild_current)
+
+
+def _set_tool_shown(tool_id, visible):
+    """Show or hide a whole tool from a right-click menu."""
+    atk_loader.set_tool_visible(tool_id, visible)
+    atk_settings.refresh_open_dialog()
+    QtCore.QTimer.singleShot(0, rebuild_current)
+
+
+def _show_all_tools():
+    settings = atk_loader.get_layout_settings()
+    settings["hidden"] = []
+    settings["hidden_variants"] = {}
     atk_loader.save_layout_settings(settings)
     atk_settings.refresh_open_dialog()
     QtCore.QTimer.singleShot(0, rebuild_current)
@@ -1793,7 +1826,7 @@ class ATKToolbarWidget(QtWidgets.QWidget):
         """The variant buttons of an expanded tool (registry ``variants``)."""
         installed = atk_loader.is_tool_installed(tool["id"])
         buttons = []
-        for variant in tool.get("variants", ()):
+        for variant in _visible_variants(tool):
             btn = QtWidgets.QToolButton()
             btn.setObjectName("atk_variant_{}_{}".format(tool["id"], variant["id"]))
             btn.setAccessibleName(variant["label"])
@@ -1819,8 +1852,8 @@ class ATKToolbarWidget(QtWidgets.QWidget):
                 btn.setToolTip(tip)
             btn.setContextMenuPolicy(QtCore.Qt.CustomContextMenu)
             btn.customContextMenuRequested.connect(
-                lambda pos, t=tool, b=btn, inst=installed:
-                    self._tool_context_menu(t, b, pos, inst, on_done))
+                lambda pos, t=tool, b=btn, inst=installed, v=variant:
+                    self._tool_context_menu(t, b, pos, inst, on_done, variant=v))
             buttons.append(btn)
         return buttons
 
@@ -1857,6 +1890,7 @@ class ATKToolbarWidget(QtWidgets.QWidget):
         menu.setStyleSheet(_MENU_STYLE)
         menu.addAction("Open Settings", lambda: atk_settings.show(rebuild_callback=self.rebuild))
         self._add_layout_menu(menu)
+        self._add_tools_menu(menu)
         menu.addSeparator()
 
         # Dock / float toggle — grey out the option that already matches current state
@@ -1901,14 +1935,59 @@ class ATKToolbarWidget(QtWidgets.QWidget):
         sub.addAction("Layout Settings...", self._open_layout_settings)
         return sub
 
-    def _tool_context_menu(self, tool, btn, pos, installed, on_done=None):
-        menu = self._tool_menu(tool, installed)
+    def _add_tools_menu(self, menu):
+        """Tools submenu: a tick per tool to add it to or remove it from the
+        bar, grouped like the bar, and each expandable tool's buttons."""
+        settings = atk_loader.get_layout_settings()
+        hidden = set(settings["hidden"])
+        sub = menu.addMenu("Tools")
+        sub.setStyleSheet(_MENU_STYLE)
+        sub.setToolTipsVisible(True)
+        for group in atk_layout.registry_groups(atk_loader.TOOL_REGISTRY, atk_loader.GROUP_ORDER):
+            section = sub.addSection(atk_layout.group_label(group)) \
+                if hasattr(sub, "addSection") else sub.addSeparator()
+            for tool in atk_loader.TOOL_REGISTRY:
+                if tool["group"] != group:
+                    continue
+                act = sub.addAction(tool["label"])
+                act.setCheckable(True)
+                act.setChecked(tool["id"] not in hidden)
+                act.setToolTip(tool["tooltip"])
+                act.triggered.connect(
+                    lambda checked=False, tid=tool["id"]: _set_tool_shown(tid, checked))
+        sub.addSeparator()
+        buttons = sub.addMenu("Tool Buttons")
+        buttons.setStyleSheet(_MENU_STYLE)
+        for tool in atk_loader.TOOL_REGISTRY:
+            if tool.get("variants"):
+                self._add_buttons_menu(buttons, tool, title=tool["label"])
+        sub.addSeparator()
+        sub.addAction("Show All Tools and Buttons", _show_all_tools)
+        return sub
+
+    def _add_buttons_menu(self, menu, tool, title="Buttons"):
+        """A tick per action button of an expandable tool."""
+        settings = atk_loader.get_layout_settings()
+        hidden = set((settings.get("hidden_variants") or {}).get(tool["id"], ()))
+        sub = menu.addMenu(title)
+        sub.setStyleSheet(_MENU_STYLE)
+        for v in tool["variants"]:
+            act = sub.addAction(v["label"])
+            act.setCheckable(True)
+            act.setChecked(v["id"] not in hidden)
+            act.triggered.connect(
+                lambda checked=False, tid=tool["id"], vid=v["id"]:
+                    _set_variant_visible(tid, vid, checked))
+        return sub
+
+    def _tool_context_menu(self, tool, btn, pos, installed, on_done=None, variant=None):
+        menu = self._tool_menu(tool, installed, variant=variant)
         chosen = menu.exec(btn.mapToGlobal(pos))
         menu.deleteLater()
         if chosen is not None and on_done is not None:
             on_done()
 
-    def _tool_menu(self, tool, installed, on_done=None):
+    def _tool_menu(self, tool, installed, on_done=None, variant=None):
         menu = QtWidgets.QMenu(self)
         menu.setStyleSheet(_MENU_STYLE)
         if on_done is not None:
@@ -1940,6 +2019,17 @@ class ATKToolbarWidget(QtWidgets.QWidget):
                 ("Collapse {} Buttons" if expanded else "Expand {} Buttons").format(tool["label"]))
             toggle_act.triggered.connect(
                 lambda checked=False, tid=tool["id"], e=expanded: _set_tool_expanded(tid, not e))
+            self._add_buttons_menu(menu, tool)
+            if variant is not None:
+                hide_btn = menu.addAction("Hide \"{}\" Button".format(variant["label"]))
+                hide_btn.triggered.connect(
+                    lambda checked=False, tid=tool["id"], vid=variant["id"]:
+                        _set_variant_visible(tid, vid, False))
+
+        menu.addSeparator()
+        hide_act = menu.addAction("Hide {} From Toolbar".format(tool["label"]))
+        hide_act.triggered.connect(
+            lambda checked=False, tid=tool["id"]: _set_tool_shown(tid, False))
 
         menu.addSeparator()
         about_act = menu.addAction("About This Tool")
@@ -1997,7 +2087,7 @@ class _InbetweenerToolbarSlider(QtWidgets.QFrame):
     chunk on release) instead of duplicating that logic here.
     """
 
-    SLIDER_TYPES = ("LT", "WT", "BN", "BD", "BE")
+    SLIDER_TYPES = ("LT", "WT", "BN", "BD", "BE", "PP")
 
     def __init__(self, parent=None, orientation="horizontal"):
         super(_InbetweenerToolbarSlider, self).__init__(parent)
@@ -2047,9 +2137,11 @@ class _InbetweenerToolbarSlider(QtWidgets.QFrame):
             "BN": "Blend to Neighbor",
             "BD": "Blend to Default",
             "BE": "Blend to Ease",
+            "PP": "Pull / Push (soften or strengthen the motion)",
         }
         self.slider_type_combo = QtWidgets.QComboBox()
-        for idx, key in enumerate(self.SLIDER_TYPES):
+        types = [k for k in self.SLIDER_TYPES if k in self._config]
+        for idx, key in enumerate(types):
             self.slider_type_combo.addItem(key)
             self.slider_type_combo.setItemData(
                 idx, mode_names.get(key, key), QtCore.Qt.ToolTipRole)
@@ -2059,7 +2151,8 @@ class _InbetweenerToolbarSlider(QtWidgets.QFrame):
             "WT: World Tweener (ONE controller at a time)\n"
             "BN: Blend to Neighbor\n"
             "BD: Blend to Default\n"
-            "BE: Blend to Ease"
+            "BE: Blend to Ease\n"
+            "PP: Pull / Push"
         )
         self.slider_type_combo.setFixedWidth(52 if vertical else 56)
         self.slider_type_combo.setFixedHeight(24)
