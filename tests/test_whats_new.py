@@ -68,6 +68,19 @@ class WhatsNewTests(unittest.TestCase):
         html = whats_new.build_notes_html("1.2.3", "", "")
         self.assertIn("releases/tag/ATK_1.2.3", html)
 
+    def test_dialog_version_matches_github_release(self):
+        """The dialog shows __version__ and links to tag ATK_<version>; the
+        release workflow must publish exactly that tag and ZIP."""
+        init = (ROOT / "atk_toolbar" / "__init__.py").read_text(encoding="utf-8")
+        version = re.search(r'__version__ = "([\d.]+)"', init).group(1)
+        workflow = (ROOT / ".github" / "workflows" / "playblast-tests.yml").read_text(encoding="utf-8")
+        self.assertEqual(set(re.findall(r"--version (\S+)", workflow)), {version})
+        self.assertEqual(set(re.findall(r"ATK_(\d+\.\d+\.\d+)", workflow)), {version})
+        self.assertEqual(set(re.findall(r"ATK (\d+\.\d+\.\d+)", workflow)), {version})
+        self.assertEqual(set(re.findall(r"AnimationToolKit_v(\d+_\d+_\d+)", workflow)),
+                         {version.replace(".", "_")})
+        self.assertIn("ATK_%s" % version, whats_new.release_url(version))
+
     def test_installer_opens_dialog_and_copies_notes(self):
         mel = (ROOT / "install_atk_toolbar.mel").read_text(encoding="utf-8")
         self.assertIn("atk_whats_new", mel)
