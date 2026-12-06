@@ -646,11 +646,14 @@ global proc atk__install()
     // Maya runs a dropped .mel inside the drag-and-drop event. Building the
     // docked toolbar, loading plug-ins and opening a modal dialog from there
     // froze Maya, so the launch and the closing dialog run deferred, after
-    // the drop has finished.
+    // the drop has finished. Plain evalDeferred (not -lowestPriority): a
+    // lowest-priority command only runs once Maya's idle queue is empty, and
+    // a plug-in or idle callback that keeps queueing work (seen in Maya
+    // 2027.1) starves it forever, so the toolbar and dialog never appeared.
     global string $gAtkInstallInfo[];
     $gAtkInstallInfo = {$toolName, $dstPkgDir, $scriptsDir, $iconsDir, $currentShelf};
     print "// Files installed. Launching toolbar when Maya is idle...\n";
-    evalDeferred -lowestPriority "atk__finishInstall";
+    evalDeferred "atk__finishInstall";
 }
 
 // -----------------------------------------------------------------------------

@@ -86,6 +86,14 @@ class WhatsNewTests(unittest.TestCase):
         self.assertIn("atk_whats_new", mel)
         self.assertIn("_Release_Notes.md", mel)
 
+    def test_installer_finish_is_not_lowest_priority(self):
+        # A lowest-priority evalDeferred can starve forever in a busy Maya
+        # session, so the toolbar and the "Installation complete" dialog
+        # never appeared (Maya 2027.1).
+        mel = (ROOT / "install_atk_toolbar.mel").read_text(encoding="utf-8")
+        self.assertIn('evalDeferred "atk__finishInstall"', mel)
+        self.assertNotRegex(mel, r"evalDeferred\s+-lowestPriority")
+
 
 if __name__ == "__main__":
     unittest.main()
