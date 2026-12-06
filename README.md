@@ -7,8 +7,8 @@ relative or group space, then bake down), **Key Edit** (copy, cut, paste, paste 
 delete keys, clear animation), **Tumble Around Selection**, three new
 tangents in Tangent Tools (**Bounce**, **Flow**, **Cycle Match**), a
 **Pull / Push** slider in the Inbetweener, and **Reset All Channels** and
-**Reset Whole Character** in the Reset Tool. Every tool starts collapsed;
-pin the action buttons you use most so they stay on the bar. Right-click
+**Reset Whole Character** in the Reset Tool. Every tool starts collapsed
+(the basic tangents stay on the bar); pin the action buttons you use most so they stay on the bar. Right-click
 any tool to hide it, or the settings button -> **Tools** to tick tools and
 their buttons on and off. It keeps everything from 1.1.35.
 See [release notes](Animation_Tool_Kit_v1.1.36_Release_Notes.md).

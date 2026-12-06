@@ -1,8 +1,8 @@
 # Animation Tool Kit 1.1.36 — Temp Controls, Key Edit, new tangents and a tidier toolbar
 
 Three new tools, new actions in four existing tools, and a quicker way to choose
-what the toolbar shows: every tool now starts collapsed, and any action button
-can be pinned to stay on the bar.
+what the toolbar shows: every tool now starts collapsed (the basic tangents
+stay on the bar), and any action button can be pinned to stay on the bar.
 
 ## New: Temp Controls
 
@@ -99,12 +99,13 @@ values.
 
 - Every tool with action buttons now **starts collapsed** (a one-time reset
   of the expand state when updating). Click the small arrow in a tool's
-  corner to show its buttons.
+  corner to show its buttons. The basic tangents (Auto Spline, Linear,
+  Stepped) come pinned, so they stay on the bar; Bounce, Flow and Cycle Match
+  fold away with the rest of Tangent Tools.
 - **Pin** any action button to keep it on the bar while its tool is
   collapsed: right-click the button -> **Pin "..." to Toolbar**, or right-click
   the tool -> **Pinned Buttons**. Pinned buttons carry a small white pin. For
   example, pin Reset Translate and keep the rest of the Reset Tool folded.
-
 - Right-click any tool: **Hide ... From Toolbar**.
 - Right-click an action button: **Hide "..." Button**; the **Buttons** menu
   ticks each of the tool's action buttons on or off.

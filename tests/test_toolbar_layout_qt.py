@@ -289,10 +289,11 @@ class ToolbarLayoutWidgetTests(_FakeMayaCase):
         names = [b.objectName() for b in w._popup.buttons]
         rest = [t["id"] for t in self.registry
                 if t["id"] not in ("timeline_ticks", "anim_snap", "saveplus")]
-        # Every tool starts collapsed (1.1.36): no variant buttons.
+        # Every tool starts collapsed (1.1.36); only the basic tangents are
+        # pinned by default.
         self.assertEqual([n for n in names if not n.startswith("atk_variant_")],
                          ["atk_tool_" + r for r in rest])
-        self.assertEqual(sum(n.startswith("atk_variant_tangent_tools_") for n in names), 0)
+        self.assertEqual(sum(n.startswith("atk_variant_tangent_tools_") for n in names), 3)
         self.assertEqual(sum(n.startswith("atk_variant_arc_tracer_") for n in names), 0)
 
     def test_folded_timeline_ticks_palette_keeps_its_strips(self):
@@ -360,7 +361,9 @@ class ToolbarLayoutWidgetTests(_FakeMayaCase):
         names = [b.objectName() for b in w.findChildren(QtWidgets.QToolButton)]
         arc = [n for n in names if n.startswith("atk_variant_arc_tracer_")]
         self.assertEqual(len(arc), 0)                     # collapsed by default
-        self.assertFalse([n for n in names if n.startswith("atk_variant_")])
+        self.assertEqual([n for n in names if n.startswith("atk_variant_")],
+                         ["atk_variant_tangent_tools_" + v for v in
+                          ("auto_legacy", "linear", "stepped")])   # pinned by default
         w = self.build("horizontal", expanded={"arc_tracer": True, "tangent_tools": True,
                                                "key_edit": True})
         names = [b.objectName() for b in w.findChildren(QtWidgets.QToolButton)]

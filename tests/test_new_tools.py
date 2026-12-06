@@ -83,9 +83,19 @@ class PinAndCollapseTests(unittest.TestCase):
         self.assertEqual(s["pinned_variants"], {"reset": ["rotate"]})
         reset = next(t for t in self.reg if t["id"] == "reset")
         self.assertEqual([v["id"] for v in layout.shown_variants(reset, s)], ["rotate"])
-        self.assertEqual(layout.variant_slots(self.reg, s), {"reset": 1})
+        self.assertEqual(layout.variant_slots(self.reg, s), {"reset": 1, "tangent_tools": 3})
         s["hidden_variants"] = {"reset": ["rotate"]}
-        self.assertEqual(layout.variant_slots(self.reg, s), {})
+        self.assertEqual(layout.variant_slots(self.reg, s), {"tangent_tools": 3})
+
+    def test_basic_tangents_pinned_by_default(self):
+        tangents = next(t for t in self.reg if t["id"] == "tangent_tools")
+        fresh = layout.normalize_settings({}, self.reg)
+        self.assertEqual([v["id"] for v in layout.shown_variants(tangents, fresh)],
+                         ["auto_legacy", "linear", "stepped"])
+        # Unpinning every default sticks after a save / load round trip.
+        cleared = layout.normalize_settings({"pinned_variants": {"tangent_tools": []},
+                                             "layout_rev": layout.LAYOUT_REV}, self.reg)
+        self.assertEqual(layout.shown_variants(tangents, cleared), [])
 
 
 class RegistryTests(unittest.TestCase):

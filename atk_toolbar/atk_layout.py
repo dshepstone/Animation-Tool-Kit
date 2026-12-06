@@ -171,7 +171,12 @@ def is_expanded(tool, settings):
 
 
 def pinned_ids(tool, settings):
-    return list(((settings or {}).get("pinned_variants") or {}).get(tool["id"]) or ())
+    """Pinned button ids: the user's choice once made, else the variants the
+    registry marks ``pinned_default`` (e.g. the basic tangents)."""
+    stored = (settings or {}).get("pinned_variants") or {}
+    if tool["id"] in stored:
+        return list(stored[tool["id"]] or ())
+    return [v["id"] for v in tool.get("variants", ()) if v.get("pinned_default")]
 
 
 def shown_variants(tool, settings):
@@ -278,7 +283,8 @@ def normalize_settings(data, registry, group_order=None):
         for t in registry:
             known_v = {v["id"] for v in t.get("variants", ())}
             ids = _clean_ids(stored.get(t["id"]), known_v)
-            if ids:
+            # An empty pin list is kept: the user unpinned the defaults.
+            if ids or (field == "pinned_variants" and isinstance(stored.get(t["id"]), list)):
                 out[field][t["id"]] = ids
 
     group_open = data.get("group_open")

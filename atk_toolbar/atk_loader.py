@@ -135,17 +135,17 @@ TOOL_REGISTRY = [
             ("Cycle Match: First Key to Last", "cycle_match_first"),
         ],
         "variants": [
-            {"id": "auto_legacy", "label": "Auto Spline (Legacy)", "icon_file": "AutoSpline.png",
+            {"id": "auto_legacy", "pinned_default": True, "label": "Auto Spline (Legacy)", "icon_file": "AutoSpline.png",
              "module": "tangent_tools.core", "fn": "set_tangent_type", "args": ["auto_legacy"],
              "tip": "Set keys to Auto Spline (Legacy) tangents: the highlighted Time Slider "
                     "range, else the keys selected in the Graph Editor, else the "
                     "key on the current frame."},
-            {"id": "linear", "label": "Linear", "icon_file": "Linear.png",
+            {"id": "linear", "pinned_default": True, "label": "Linear", "icon_file": "Linear.png",
              "module": "tangent_tools.core", "fn": "set_tangent_type", "args": ["linear"],
              "tip": "Set keys to Linear tangents: the highlighted Time Slider "
                     "range, else the keys selected in the Graph Editor, else the "
                     "key on the current frame."},
-            {"id": "stepped", "label": "Stepped", "icon_file": "stepped.png",
+            {"id": "stepped", "pinned_default": True, "label": "Stepped", "icon_file": "stepped.png",
              "module": "tangent_tools.core", "fn": "set_tangent_type", "args": ["stepped"],
              "tip": "Set keys to Stepped tangents: the highlighted Time Slider "
                     "range, else the keys selected in the Graph Editor, else the "

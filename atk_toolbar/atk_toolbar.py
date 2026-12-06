@@ -312,7 +312,8 @@ def _set_variant_pinned(tool_id, variant_id, pinned):
     """Keep one action button on the bar while its tool is collapsed."""
     settings = atk_loader.get_layout_settings()
     pins = settings.setdefault("pinned_variants", {})
-    ids = [v for v in pins.get(tool_id, []) if v != variant_id]
+    tool = next((t for t in atk_loader.TOOL_REGISTRY if t["id"] == tool_id), {"id": tool_id})
+    ids = [v for v in atk_layout.pinned_ids(tool, settings) if v != variant_id]
     if pinned:
         ids.append(variant_id)
     pins[tool_id] = ids
