@@ -166,6 +166,223 @@ def reset_all():
     )
 
 
+# ── Rig defaults (all channels, whole character) ───────────────────────────
+
+def _snapshot_for(ctrl):
+    """Character Snapshot covering *ctrl*, or None (tool optional)."""
+    try:
+        import character_snapshot_v1_0_0 as cs
+    except Exception:
+        return None
+    try:
+        prefix = cs.find_prefix_for_control(ctrl)
+        return cs.load_snapshot(prefix) if prefix else None
+    except Exception:
+        return None
+
+
+def _snapshot_defaults(snap, ctrl):
+    if snap is None:
+        return {}
+    try:
+        return (snap._control_data(ctrl) or {}).get("default_values") or {}
+    except Exception:
+        return {}
+
+
+def _maya_default(node, attr):
+    try:
+        values = cmds.attributeQuery(attr, node=node, listDefault=True)
+        if values:
+            return float(values[0])
+    except Exception:
+        pass
+    return None
+
+
+def default_values(node, snapshot=None):
+    """``{attr: rest value}`` for every keyable, unlocked scalar channel.
+
+    The rest pose recorded by Character Snapshot wins; channels it does not
+    know use Maya's attribute default (0 for translate/rotate, 1 for scale,
+    whatever the rigger set for custom attributes).
+    """
+    stored = _snapshot_defaults(snapshot, node)
+    out = {}
+    for attr in cmds.listAttr(node, keyable=True, unlocked=True, scalar=True) or []:
+        if attr in stored:
+            out[attr] = float(stored[attr])
+            continue
+        value = _maya_default(node, attr)
+        if value is not None:
+            out[attr] = value
+    return out
+
+
+def _is_driven(full_attr):
+    """True when something other than an animation curve drives the channel
+    (constraint, expression, driven key, connection): it cannot be reset."""
+    for src in cmds.listConnections(full_attr, source=True, destination=False,
+                                    skipConversionNodes=True) or []:
+        if not cmds.nodeType(src).startswith("animCurveT"):
+            return True
+    return False
+
+
+def _reset_nodes_to_defaults(nodes, chunk="ATKResetToDefaults"):
+    """Put every channel of *nodes* back to its rest value (one undo step).
+
+    Animated channels are keyed at the current frame whether or not Auto Key
+    is on: without a key the reset would be lost on the next frame change
+    (a reset of a whole character cannot be keyed by hand afterwards).
+    Channels driven by constraints or connections are left alone and
+    listed in the Script Editor.
+
+    Returns ``(nodes reset, used Character Snapshot)``.
+    """
+    skipped = []
+    used_snapshot = False
+    snapshots = {}          # one snapshot lookup per namespace
+    done = 0
+    cmds.undoInfo(openChunk=True, chunkName=chunk)
+    try:
+        for node in nodes:
+            ns = _namespace(node)
+            if ns not in snapshots:
+                snapshots[ns] = _snapshot_for(node)
+            snap = snapshots[ns]
+            if snap is not None:
+                used_snapshot = used_snapshot or bool(_snapshot_defaults(snap, node))
+            touched = False
+            for attr, value in default_values(node, snap).items():
+                full_attr = "{}.{}".format(node, attr)
+                try:
+                    if abs(float(cmds.getAttr(full_attr)) - value) < 1e-9:
+                        continue
+                    animated = bool(cmds.keyframe(full_attr, query=True, keyframeCount=True))
+                    if not animated and (not cmds.getAttr(full_attr, settable=True)
+                                         or _is_driven(full_attr)):
+                        skipped.append(full_attr)
+                        continue
+                    if animated and _is_driven(full_attr):
+                        skipped.append(full_attr)
+                        continue
+                    if animated:
+                        cmds.setKeyframe(full_attr, value=value)
+                    else:
+                        cmds.setAttr(full_attr, value)
+                    touched = True
+                except Exception as exc:
+                    skipped.append("{} ({})".format(full_attr, str(exc).strip()))
+                    continue
+            done += 1 if touched else 0
+    finally:
+        cmds.undoInfo(closeChunk=True)
+    if skipped:
+        print("Reset Tool: {} channel(s) are driven or locked and were left "
+              "as they are:".format(len(skipped)))
+        for name in skipped:
+            print("    " + name.split("|")[-1])
+    return done, used_snapshot
+
+
+def reset_all_channels():
+    """Reset every keyable channel (custom attributes too) of the selection
+    to its rest value."""
+    nodes = cmds.ls(selection=True, long=True) or []
+    if not nodes:
+        cmds.warning("No objects selected. Select one or more controls to reset.")
+        return 0
+    done, snap = _reset_nodes_to_defaults(nodes, "ATKResetAllChannels")
+    _report("reset {} of {} control(s){}".format(
+        done, len(nodes), " (rest pose from Character Snapshot)" if snap else ""))
+    return done
+
+
+def _namespace(node):
+    leaf = node.split("|")[-1]
+    return leaf.rpartition(":")[0]
+
+
+def _is_control(transform):
+    shapes = cmds.listRelatives(transform, shapes=True, fullPath=True) or []
+    if not any(cmds.nodeType(s) in ("nurbsCurve", "nurbsSurface") for s in shapes):
+        return False
+    return bool(cmds.listAttr(transform, keyable=True, unlocked=True))
+
+
+def character_controls(node):
+    """Every animation control of the rig *node* belongs to.
+
+    Uses the Character Snapshot's control list when there is one, else every
+    curve control in the node's namespace, else every curve control under
+    the top of its hierarchy.
+    """
+    found = set()
+    snap = _snapshot_for(node)
+    if snap is not None and snap.controls:
+        for name in snap.controls:
+            try:
+                resolved = snap._resolve_to_scene(name)
+            except Exception:
+                resolved = name if cmds.objExists(name) else None
+            if resolved:
+                found.update(cmds.ls(resolved, long=True) or [])
+    # Controls the snapshot does not list (added since, or not NURBS
+    # curves): the rig's curve controls and its control sets.
+    # A rig with no namespace is limited to its own hierarchy below, so
+    # other characters and props in the scene are never touched.
+    try:
+        import character_snapshot_v1_0_0 as cs
+        prefix = snap.prefix if snap is not None else cs._detect_prefix(
+            node.split("|")[-1])
+        if prefix != cs.DEFAULT_PREFIX:
+            found.update(cmds.ls(cs._get_controls_for_prefix_in_scene(prefix),
+                                 long=True) or [])
+    except Exception:
+        pass
+    if found:
+        return sorted(found)
+    ns = _namespace(node)
+    if ns:
+        candidates = cmds.ls(ns + ":*", type="transform", long=True) or []
+    else:
+        root = (cmds.ls(node, long=True) or [node])[0].split("|")[1]
+        candidates = [root] + (cmds.listRelatives(root, allDescendents=True,
+                                                  type="transform", fullPath=True) or [])
+        candidates = cmds.ls(candidates, long=True) or []
+    return sorted({c for c in candidates if _is_control(c)})
+
+
+def reset_character():
+    """Reset every control of the selected character(s) to the rest pose."""
+    selection = cmds.ls(selection=True, long=True) or []
+    if not selection:
+        cmds.warning("Select any control of the character to reset.")
+        return 0
+    nodes = []
+    for node in selection:
+        for ctrl in character_controls(node):
+            if ctrl not in nodes:
+                nodes.append(ctrl)
+    if not nodes:
+        cmds.warning("Reset Tool: no animation controls found for the selection.")
+        return 0
+    done, snap = _reset_nodes_to_defaults(nodes, "ATKResetCharacter")
+    _report("reset {} of {} character control(s){}".format(
+        done, len(nodes), " (rest pose from Character Snapshot)" if snap else ""))
+    return done
+
+
+def _report(text):
+    try:
+        cmds.inViewMessage(amg="<hl>Reset Tool</hl>: " + text,
+                           pos="topCenter", fade=True, fadeStayTime=1200)
+    except Exception:
+        pass
+    print("Reset Tool: " + text)
+
+
 # ── UI ────────────────────────────────────────────────────────────────────────
 
 class ResetTransformsDialog(QtWidgets.QDialog):
@@ -290,6 +507,22 @@ class ResetTransformsDialog(QtWidgets.QDialog):
                 "Resets translate, rotate, and scale to defaults in a single click."
             )
         )
+        layout.addSpacing(8)
+        for label, tooltip, fn, desc in (
+            ("Reset All Channels",
+             "Every keyable channel of the selection, custom attributes too.",
+             reset_all_channels,
+             "Every channel back to the rig's rest pose (Character Snapshot) "
+             "or Maya's attribute default."),
+            ("Reset Whole Character",
+             "Every control of the selected character.",
+             reset_character,
+             "Select any control: the whole rig goes back to its rest pose."),
+        ):
+            layout.addWidget(self._action_button(label, tooltip, fn))
+            layout.addSpacing(4)
+            layout.addWidget(self._desc_label(desc))
+            layout.addSpacing(6)
 
         # Hotkeys section
         layout.addSpacing(14)

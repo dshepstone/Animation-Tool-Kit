@@ -289,8 +289,8 @@ class ToolbarLayoutWidgetTests(_FakeMayaCase):
         names = [b.objectName() for b in w._popup.buttons]
         rest = [t["id"] for t in self.registry
                 if t["id"] not in ("timeline_ticks", "anim_snap", "saveplus")]
-        # Expanded tools bring their variant buttons along: Tangent Tools'
-        # three quick tangents (Arc Tracer starts collapsed).
+        # Every tool starts collapsed (1.1.36); only the basic tangents are
+        # pinned by default.
         self.assertEqual([n for n in names if not n.startswith("atk_variant_")],
                          ["atk_tool_" + r for r in rest])
         self.assertEqual(sum(n.startswith("atk_variant_tangent_tools_") for n in names), 3)
@@ -346,7 +346,7 @@ class ToolbarLayoutWidgetTests(_FakeMayaCase):
         self.assertEqual(w._fold_buttons["group:timing"].text(), "")
 
     def test_usage_is_counted_for_clicks_menus_and_tangents(self):
-        w = self.build("horizontal")
+        w = self.build("horizontal", pinned_variants={"tangent_tools": ["linear"]})
         w._button_map["overlap"].click()          # launches the window
         w._button_map["anim_snap"].click()        # quick_fn
         tool = next(t for t in self.registry if t["id"] == "anim_snap")
@@ -361,9 +361,16 @@ class ToolbarLayoutWidgetTests(_FakeMayaCase):
         names = [b.objectName() for b in w.findChildren(QtWidgets.QToolButton)]
         arc = [n for n in names if n.startswith("atk_variant_arc_tracer_")]
         self.assertEqual(len(arc), 0)                     # collapsed by default
+        self.assertEqual([n for n in names if n.startswith("atk_variant_")],
+                         ["atk_variant_tangent_tools_" + v for v in
+                          ("auto_legacy", "linear", "stepped")])   # pinned by default
+        w = self.build("horizontal", expanded={"arc_tracer": True, "tangent_tools": True,
+                                               "key_edit": True})
+        names = [b.objectName() for b in w.findChildren(QtWidgets.QToolButton)]
         self.assertEqual(len([n for n in names
-                              if n.startswith("atk_variant_tangent_tools_")]), 3)
-        w = self.build("horizontal", expanded={"arc_tracer": True})
+                              if n.startswith("atk_variant_tangent_tools_")]), 6)
+        self.assertEqual(len([n for n in names
+                              if n.startswith("atk_variant_key_edit_")]), 5)
         names = [b.objectName() for b in w.findChildren(QtWidgets.QToolButton)]
         self.assertEqual(len([n for n in names
                               if n.startswith("atk_variant_arc_tracer_")]), 8)
@@ -375,11 +382,74 @@ class ToolbarLayoutWidgetTests(_FakeMayaCase):
                                                "tangent_tools": True, "mirror_pose": False})
         names = [b.objectName() for b in w.findChildren(QtWidgets.QToolButton)]
         self.assertFalse([n for n in names if n.startswith("atk_variant_arc_tracer_")])
-        self.assertEqual(len([n for n in names if n.startswith("atk_variant_reset_")]), 3)
+        self.assertEqual(len([n for n in names if n.startswith("atk_variant_reset_")]), 5)
         hint = self.lines_block(w).sizeHint().width()
         along, _ = self.layout.measure(w._plan, self.tb._extra_slots(),
                                        self.tb._fold_label_px(w._plan, "horizontal"))
         self.assertEqual(hint, along)
+
+    def test_hidden_buttons_leave_the_bar_and_the_width(self):
+        w = self.build("horizontal", expanded={"tangent_tools": True},
+                       hidden_variants={"tangent_tools": ["linear", "flow"]})
+        names = [b.objectName() for b in w.findChildren(QtWidgets.QToolButton)]
+        tangent = [n for n in names if n.startswith("atk_variant_tangent_tools_")]
+        self.assertEqual(len(tangent), 4)
+        self.assertNotIn("atk_variant_tangent_tools_flow", tangent)
+        self.assertEqual(self.tb._extra_slots()["tangent_tools"], 4)
+        hint = self.lines_block(w).sizeHint().width()
+        along, _ = self.layout.measure(w._plan, self.tb._extra_slots(),
+                                       self.tb._fold_label_px(w._plan, "horizontal"))
+        self.assertEqual(hint, along)
+
+    def test_pinned_buttons_stay_when_collapsed(self):
+        w = self.build("horizontal", pinned_variants={"reset": ["translate"]})
+        names = [b.objectName() for b in w.findChildren(QtWidgets.QToolButton)]
+        self.assertEqual([n for n in names if n.startswith("atk_variant_reset_")],
+                         ["atk_variant_reset_translate"])
+        self.assertEqual(self.tb._extra_slots()["reset"], 1)
+        self.assertFalse(self.tb._is_expanded(next(t for t in self.registry
+                                                    if t["id"] == "reset")))
+        hint = self.lines_block(w).sizeHint().width()
+        along, _ = self.layout.measure(w._plan, self.tb._extra_slots(),
+                                       self.tb._fold_label_px(w._plan, "horizontal"))
+        self.assertEqual(hint, along)
+        # Expanded, every button shows; pinning comes from the menu.
+        tool = next(t for t in self.registry if t["id"] == "reset")
+        menu = w._tool_menu(tool, True, variant=tool["variants"][1])
+        pin = next(a for a in menu.actions() if a.text() == 'Pin "Reset Rotate" to Toolbar')
+        with mock.patch.object(self.tb, "rebuild_current"):
+            pin.trigger()
+        self.assertEqual(self.loader.get_layout_settings()["pinned_variants"]["reset"],
+                         ["translate", "rotate"])
+        w = self.build("horizontal", expanded={"reset": True},
+                       pinned_variants={"reset": ["translate"]})
+        names = [b.objectName() for b in w.findChildren(QtWidgets.QToolButton)]
+        self.assertEqual(len([n for n in names if n.startswith("atk_variant_reset_")]), 5)
+
+    def test_menus_hide_tools_and_buttons(self):
+        w = self.build("horizontal")
+        tool = next(t for t in self.registry if t["id"] == "key_edit")
+        variant = tool["variants"][0]
+        menu = w._tool_menu(tool, True, variant=variant)
+        labels = [a.text() for a in menu.actions()]
+        self.assertIn("Hide Key Edit From Toolbar", labels)
+        self.assertIn('Hide "Cut Keys" Button', labels)
+        with mock.patch.object(self.tb, "rebuild_current"):
+            next(a for a in menu.actions() if a.text() == 'Hide "Cut Keys" Button').trigger()
+            self.assertEqual(self.loader.get_layout_settings()["hidden_variants"],
+                             {"key_edit": ["cut"]})
+            next(a for a in menu.actions()
+                 if a.text() == "Hide Key Edit From Toolbar").trigger()
+            self.assertIn("key_edit", self.loader.get_layout_settings()["hidden"])
+            top = QtWidgets.QMenu()
+            tools = w._add_tools_menu(top)
+            ticks = {a.text(): a.isChecked() for a in tools.actions() if a.isCheckable()}
+            self.assertFalse(ticks["Key Edit"])
+            self.assertTrue(ticks["Arc Tracer"])
+            next(a for a in tools.actions() if a.text() == "Show All Tools and Buttons").trigger()
+        settings = self.loader.get_layout_settings()
+        self.assertEqual(settings["hidden"], [])
+        self.assertEqual(settings["hidden_variants"], {})
 
     def test_arrow_corner_toggles_and_body_click_runs_the_tool(self):
         w = self.build("horizontal")

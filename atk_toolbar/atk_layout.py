@@ -15,10 +15,17 @@ Two versioned JSON strings, kept in Maya optionVars by the toolbar:
      "group_open": {"timing": false, ...},
      "custom_groups": [{"name": "Blocking", "tools": [...], "open": false}],
      "lines": 1, "valign": "top",
-     "expanded": {"arc_tracer": true, ...}}
+     "expanded": {"arc_tracer": true, ...},
+     "hidden_variants": {"arc_tracer": ["style", ...], ...},
+     "pinned_variants": {"reset": ["translate"], ...},
+     "layout_rev": 2}
 
 ``expanded`` says which tools with variant buttons (registry ``variants``)
-show those buttons beside them on the bar.
+show those buttons beside them on the bar; ``hidden_variants`` lists the
+variant buttons the user took off the bar (right-click -> Buttons);
+``pinned_variants`` the ones that stay on the bar while their tool is
+collapsed. ``layout_rev`` 2 (ATK 1.1.36) started every tool collapsed: an
+older layout's ``expanded`` is dropped once.
 
 Icon size and the horizontal alignment keep their own optionVars
 (``atk_toolbar_icon_size``, ``atk_toolbar_icon_alignment``); ``valign`` is
@@ -37,6 +44,7 @@ import math
 from collections import namedtuple
 
 SETTINGS_VERSION = 1
+LAYOUT_REV = 2
 USAGE_VERSION = 1
 EXPORT_KIND = "atk_toolbar_layout"
 
@@ -151,14 +159,43 @@ def default_expanded(registry):
             for t in registry if t.get("variants")}
 
 
-def variant_slots(registry, settings):
-    """Extra button slots that expanded tools take: ``{tool_id: n}``."""
+def visible_variants(tool, settings):
+    """The tool's variant buttons the user has not hidden, in order."""
+    hidden = ((settings or {}).get("hidden_variants") or {}).get(tool["id"]) or ()
+    return [v for v in tool.get("variants", ()) if v["id"] not in hidden]
+
+
+def is_expanded(tool, settings):
     expanded = (settings or {}).get("expanded") or {}
+    return bool(expanded.get(tool["id"], bool(tool.get("expanded_default"))))
+
+
+def pinned_ids(tool, settings):
+    """Pinned button ids: the user's choice once made, else the variants the
+    registry marks ``pinned_default`` (e.g. the basic tangents)."""
+    stored = (settings or {}).get("pinned_variants") or {}
+    if tool["id"] in stored:
+        return list(stored[tool["id"]] or ())
+    return [v["id"] for v in tool.get("variants", ()) if v.get("pinned_default")]
+
+
+def shown_variants(tool, settings):
+    """The variant buttons on the bar beside the tool: every visible one
+    when the tool is expanded, only the pinned ones when it is collapsed."""
+    variants = visible_variants(tool, settings)
+    if is_expanded(tool, settings):
+        return variants
+    pinned = set(pinned_ids(tool, settings))
+    return [v for v in variants if v["id"] in pinned]
+
+
+def variant_slots(registry, settings):
+    """Extra button slots tools take beside them: ``{tool_id: n}``."""
     out = {}
     for t in registry:
-        variants = t.get("variants")
-        if variants and expanded.get(t["id"], bool(t.get("expanded_default"))):
-            out[t["id"]] = len(variants)
+        n = len(shown_variants(t, settings)) if t.get("variants") else 0
+        if n:
+            out[t["id"]] = n
     return out
 
 
@@ -176,6 +213,9 @@ def default_settings(registry, group_order=None):
         "lines": 1,
         "valign": "top",
         "expanded": default_expanded(registry),
+        "hidden_variants": {},
+        "pinned_variants": {},
+        "layout_rev": LAYOUT_REV,
     }
 
 
@@ -228,10 +268,24 @@ def normalize_settings(data, registry, group_order=None):
     out["hidden"] = _clean_ids(data.get("hidden"), known)
 
     expanded = data.get("expanded")
+    rev = data.get("layout_rev")
+    if not isinstance(rev, int) or isinstance(rev, bool) or rev < LAYOUT_REV:
+        expanded = None          # 1.1.36: every tool starts collapsed once
     if isinstance(expanded, dict):
         for tid in out["expanded"]:
             if isinstance(expanded.get(tid), bool):
                 out["expanded"][tid] = expanded[tid]
+
+    for field in ("hidden_variants", "pinned_variants"):
+        stored = data.get(field)
+        if not isinstance(stored, dict):
+            continue
+        for t in registry:
+            known_v = {v["id"] for v in t.get("variants", ())}
+            ids = _clean_ids(stored.get(t["id"]), known_v)
+            # An empty pin list is kept: the user unpinned the defaults.
+            if ids or (field == "pinned_variants" and isinstance(stored.get(t["id"]), list)):
+                out[field][t["id"]] = ids
 
     group_open = data.get("group_open")
     if isinstance(group_open, dict):

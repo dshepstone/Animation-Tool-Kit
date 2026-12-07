@@ -377,6 +377,9 @@ global proc atk__install()
         "Arc_Tracer_1_0_0/arc_tracer.py",
         "Arc_Tracer_1_0_0/arc_tracer_core.py",
         "Arc_Tracer_1_0_0/arc_tracer_node.py",
+        "Key_Edit_1_0_0/key_edit.py",
+        "Tumble_Selection_1_0_0/tumble_selection.py",
+        "Temp_Controls_1_0_0/temp_controls.py",
         "user_directory_check_1_0_0/user_directory_check.py"
     };
     for ($relScript in $toolScripts)
@@ -584,6 +587,9 @@ global proc atk__install()
         "Character_Snapshot_1_0_0/snapshot.png",
         "Mirror_Pose_1_0_0/mirror_pose.png",
         "Arc_Tracer_1_0_0/arc_tracer.png",
+        "Key_Edit_1_0_0/key_edit.png",
+        "Tumble_Selection_1_0_0/tumble_selection.png",
+        "Temp_Controls_1_0_0/temp_controls.png",
         "Bookmarks/icons/Bookmark.png",
         "tangent_tools/curveTool.png",
         "tangent_tools/tangent_icons/AutoSpline.png",

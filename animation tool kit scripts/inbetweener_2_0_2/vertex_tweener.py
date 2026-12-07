@@ -1439,6 +1439,102 @@ class BlendEngine:
         return count
 
 
+class PullPush(object):
+    """Pull / Push (amp / deamp): scale keys toward or away from the straight
+    line joining the keys either side of them.
+
+    Slider 0..100, neutral 50 = unchanged. 0 puts every key on the line
+    (perfectly linear), 100 doubles each key's distance from it.
+    """
+
+    @staticmethod
+    def factor(value):
+        return value / 50.0
+
+    @staticmethod
+    def target(original, line, value):
+        return line + (original - line) * PullPush.factor(value)
+
+    @staticmethod
+    def line_value(prev_time, prev_val, next_time, next_val, time):
+        span = float(next_time - prev_time)
+        if not span:
+            return prev_val
+        return prev_val + (next_val - prev_val) * (time - prev_time) / span
+
+
+def _cache_pp():
+    """Pull / Push cache: the original value and the line value of every
+    selected key (Graph Editor), else of the pose at the current frame."""
+    groups = BlendEngine._get_selection_info()
+    if groups:
+        cache = []
+        for group in groups:
+            pv, nv = group['bound_prev_val'], group['bound_next_val']
+            pt, nt = group['bound_prev_time'], group['bound_next_time']
+            if None in (pv, nv, pt, nt) or nt == pt:
+                continue
+            if not isinstance(pv, (int, float)) or not isinstance(nv, (int, float)):
+                continue
+            for key in group['keys']:
+                cache.append({
+                    'curve': group['curve'],
+                    'plug': group['plug'],
+                    'index': key['index'],
+                    'original': key['value'],
+                    'line': PullPush.line_value(pt, pv, nt, nv, key['time']),
+                })
+        return cache
+
+    current_time = cmds.currentTime(query=True)
+    cache = []
+    for obj, attr in BlendEngine.iter_selected_attrs():
+        full_attr = "{}.{}".format(obj, attr)
+        try:
+            if cmds.getAttr(full_attr, lock=True):
+                continue
+        except (RuntimeError, TypeError, ValueError):
+            continue
+        prev_time, next_time = _surrounding_key_times(full_attr, current_time)
+        if prev_time is None or next_time is None:
+            continue
+        current_val = cmds.getAttr(full_attr)
+        prev_val = cmds.getAttr(full_attr, time=prev_time)
+        next_val = cmds.getAttr(full_attr, time=next_time)
+        if not all(isinstance(v, (int, float)) for v in (current_val, prev_val, next_val)):
+            continue
+        cache.append({
+            'attr': full_attr,
+            'original': current_val,
+            'line': PullPush.line_value(prev_time, prev_val, next_time, next_val,
+                                        current_time),
+        })
+    return cache
+
+
+def _apply_pp(value, cache):
+    if not cache:
+        return 0
+    if value == 50:
+        return BlendEngine._restore_originals(cache)
+    count = 0
+    for entry in cache:
+        new_val = PullPush.target(entry['original'], entry['line'], value)
+        try:
+            if 'curve' in entry:
+                cmds.keyframe(entry['curve'], index=(entry['index'],), valueChange=new_val)
+            else:
+                cmds.setAttr(entry['attr'], new_val)
+            count += 1
+        except (RuntimeError, TypeError, ValueError):
+            continue
+    return count
+
+
+BlendEngine.cache_pp = staticmethod(_cache_pp)
+BlendEngine.apply_pp = staticmethod(_apply_pp)
+
+
 def _auto_key_selection():
     """LEGACY: set keys on every already-animated keyable attr on the selection.
 
@@ -1506,6 +1602,7 @@ def _no_target_message(slider_type):
         'BN': "No neighboring keys found on this selection",
         'BD': "No animated attributes found on this selection",
         'BE': "Need keys on both sides of the current frame / selection to ease",
+        'PP': "Need keys on both sides of the current frame / selection to pull or push",
     }.get(slider_type, "Nothing to blend on this selection")
 
 
@@ -1564,7 +1661,7 @@ class SliderSession(object):
       * All module-level engine caches are cleared on end()/cancel().
     """
 
-    NEUTRALS = {'LT': 50, 'WT': 50, 'BN': 50, 'BD': 0, 'BE': 50}
+    NEUTRALS = {'LT': 50, 'WT': 50, 'BN': 50, 'BD': 0, 'BE': 50, 'PP': 50}
 
     def __init__(self, slider_type, chunk_name=None):
         if slider_type not in self.NEUTRALS:
@@ -1623,6 +1720,9 @@ class SliderSession(object):
             elif st == 'BE':
                 self.cache = BlendEngine.cache_be()
                 self.count = len(self.cache)
+            elif st == 'PP':
+                self.cache = BlendEngine.cache_pp()
+                self.count = len(self.cache)
         except Exception:
             self.cancel()
             raise
@@ -1646,6 +1746,8 @@ class SliderSession(object):
             return BlendEngine.apply_bd(value, self.cache)
         if st == 'BE':
             return BlendEngine.apply_be(value, self.cache)
+        if st == 'PP':
+            return BlendEngine.apply_pp(value, self.cache)
         return 0
 
     def end(self, final_value):
@@ -1659,7 +1761,7 @@ class SliderSession(object):
         try:
             if self.active and self.moved:
                 st = self.slider_type
-                if st in ('BN', 'BD', 'BE') and final_value == self.neutral:
+                if st in ('BN', 'BD', 'BE', 'PP') and final_value == self.neutral:
                     # Drag returned to neutral: restore and do not key.
                     BlendEngine._restore_originals(self.cache)
                 elif st == 'LT':
@@ -1678,6 +1780,8 @@ class SliderSession(object):
                         applied = BlendEngine.apply_bn(final_value, self.cache)
                     elif st == 'BD':
                         applied = BlendEngine.apply_bd(final_value, self.cache)
+                    elif st == 'PP':
+                        applied = BlendEngine.apply_pp(final_value, self.cache)
                     else:
                         applied = BlendEngine.apply_be(final_value, self.cache)
                     self.keyed = _key_attr_entries(self.cache)
@@ -1720,6 +1824,7 @@ class VertexTickedSlider(QtWidgets.QSlider):
         'BN': '#7EC8A0',
         'BD': '#E8A87C',
         'BE': '#C49BD6',
+        'PP': '#F07C9A',
     }
 
     _TRACK_H = 12.0      # pill track height
@@ -1955,6 +2060,8 @@ class SliderPopOut(QtWidgets.QDialog):
                'label': 'BD', 'is_world': False, 'is_tw': False},
         'BE': {'name': 'Blend to Ease', 'color': '#C49BD6', 'neutral': 50,
                'label': 'BE', 'is_world': False, 'is_tw': False},
+        'PP': {'name': 'Pull / Push', 'color': '#F07C9A', 'neutral': 50,
+               'label': 'PP', 'is_world': False, 'is_tw': False},
     }
 
     # Keep hard references so Qt/Python don't garbage-collect open pop-outs.
@@ -2081,7 +2188,7 @@ class SliderPopOut(QtWidgets.QDialog):
         except Exception as exc:
             self.status_label.setText("Error: {}".format(exc))
             return
-        if self.slider_type in ('BN', 'BD', 'BE') and value == self.neutral:
+        if self.slider_type in ('BN', 'BD', 'BE', 'PP') and value == self.neutral:
             self.status_label.setText("Neutral — release here to cancel")
         elif count:
             self.status_label.setText(
@@ -2209,10 +2316,15 @@ class VertexTweenerUI(QtWidgets.QDialog):
         self.be_slider.setValue(50)
         self.be_slider.blockSignals(False)
 
+        self.pp_slider.blockSignals(True)
+        self.pp_slider.setValue(50)
+        self.pp_slider.blockSignals(False)
+
         self._update_world_tick_labels()
         self._update_bn_tick_labels()
         self._update_bd_tick_labels()
         self._update_be_tick_labels()
+        self._update_pp_tick_labels()
 
     def _make_group_box(self, title, color="#5285A6", popout_type=None):
         """Create a styled group frame with a colored header bar.
@@ -2370,6 +2482,14 @@ class VertexTweenerUI(QtWidgets.QDialog):
         self.be_slider.setMinimumWidth(350)
         self.be_tick_labels_layout = QtWidgets.QHBoxLayout()
 
+        # ---- PP SLIDER ----
+        self.pp_slider = VertexTickedSlider(QtCore.Qt.Horizontal, is_tw=False, is_world=False, label_text="PP")
+        self.pp_slider.setRange(0, 100)
+        self.pp_slider.setValue(50)
+        self.pp_slider.setMinimumHeight(45)
+        self.pp_slider.setMinimumWidth(350)
+        self.pp_tick_labels_layout = QtWidgets.QHBoxLayout()
+
         # ---- Scan Defaults button ----
         self.scan_defaults_btn = QtWidgets.QPushButton("Scan Default Pose")
         self.scan_defaults_btn.setToolTip(
@@ -2500,6 +2620,17 @@ class VertexTweenerUI(QtWidgets.QDialog):
         be_layout.addLayout(self.be_tick_labels_layout)
         self.accordion_layout.addWidget(be_group)
 
+        # ---- PP GROUP ----
+        pp_group, pp_layout = self._make_group_box("PULL / PUSH", "#F07C9A", popout_type='PP')
+        pp_layout.addWidget(self._make_descriptor(
+            "Soften or strengthen the motion: keys move toward (pull) or away from "
+            "(push) the straight line between the keys either side. Fully left "
+            "makes the selected keys linear."
+        ))
+        pp_layout.addWidget(self.pp_slider)
+        pp_layout.addLayout(self.pp_tick_labels_layout)
+        self.accordion_layout.addWidget(pp_group)
+
         # ---- Reset ----
         self.accordion_layout.addWidget(self.reset_btn)
 
@@ -2533,6 +2664,9 @@ class VertexTweenerUI(QtWidgets.QDialog):
         self.be_slider.valueChanged.connect(self.on_be_changed)
         self.be_slider.sliderPressed.connect(self.on_be_pressed)
         self.be_slider.sliderReleased.connect(self.on_be_released)
+        self.pp_slider.valueChanged.connect(self.on_pp_changed)
+        self.pp_slider.sliderPressed.connect(self.on_pp_pressed)
+        self.pp_slider.sliderReleased.connect(self.on_pp_released)
 
         # Quick Snap Buttons (apply to both local and world sliders)
         self.btn_1_8.clicked.connect(lambda: self.set_slider_fraction(1, 8))
@@ -2738,6 +2872,26 @@ class VertexTweenerUI(QtWidgets.QDialog):
         final_val = self.be_slider.value()
         applied = self._end_session('BE', final_val)
         self._finish_slider(self.be_slider, "BE", final_val, applied, 50)
+
+    # ---- Pull / Push ------------------------------------------------------
+    def on_pp_pressed(self):
+        self.pp_slider.keyed_value = None
+        self.pp_slider.update()
+        self._begin_session('PP')
+
+    def on_pp_changed(self, value):
+        self.value_label.setText("PP {}%".format(value * 2))
+        count = self._update_session('PP', value)
+        if value == 50:
+            self.status_label.setText("PP neutral — release here to cancel")
+        elif count:
+            self.status_label.setText("{} {} key{}".format(
+                "Pushing" if value > 50 else "Pulling", count, 's' if count != 1 else ''))
+
+    def on_pp_released(self):
+        final_val = self.pp_slider.value()
+        applied = self._end_session('PP', final_val)
+        self._finish_slider(self.pp_slider, "PP", final_val, applied, 50)
 
     def on_scan_defaults(self):
         """Scan selected controls' current pose as the default/rest pose."""
@@ -2994,6 +3148,10 @@ class VertexTweenerUI(QtWidgets.QDialog):
         self.be_slider.setValue(50)
         self.be_slider.blockSignals(False)
 
+        self.pp_slider.blockSignals(True)
+        self.pp_slider.setValue(50)
+        self.pp_slider.blockSignals(False)
+
         self.value_label.setText("Local 50%")
         self.status_label.setText("Sliders reset to neutral")
 
@@ -3092,6 +3250,16 @@ class VertexTweenerUI(QtWidgets.QDialog):
             lbl = QtWidgets.QLabel(t); lbl.setStyleSheet("color: #666; font-size: 9px;")
             lbl.setAlignment(QtCore.Qt.AlignLeft if i == 0 else QtCore.Qt.AlignRight if i == len(ticks) - 1 else QtCore.Qt.AlignCenter)
             self.be_tick_labels_layout.addWidget(lbl, 1 if i not in [0, len(ticks) - 1] else 0)
+
+    def _update_pp_tick_labels(self):
+        while self.pp_tick_labels_layout.count():
+            item = self.pp_tick_labels_layout.takeAt(0)
+            if item.widget(): item.widget().deleteLater()
+        ticks = [(0, "Linear"), (50, "Neutral"), (100, "Push x2")]
+        for i, (v, t) in enumerate(ticks):
+            lbl = QtWidgets.QLabel(t); lbl.setStyleSheet("color: #666; font-size: 9px;")
+            lbl.setAlignment(QtCore.Qt.AlignLeft if i == 0 else QtCore.Qt.AlignRight if i == len(ticks) - 1 else QtCore.Qt.AlignCenter)
+            self.pp_tick_labels_layout.addWidget(lbl, 1 if i not in [0, len(ticks) - 1] else 0)
 
     def closeEvent(self, event):
         for session in list(self._sessions.values()):
@@ -3209,6 +3377,18 @@ class VertexTweenerUI(QtWidgets.QDialog):
             <p><b>Selection:</b> Best used with 2+ keys selected in the Graph Editor so
             the slider has a range to reshape. Works on a single selected key too —
             that key gets reshaped between its immediate boundaries.</p>
+        </div>
+
+        <h2>Pull / Push (PP)</h2>
+        <div class="section">
+            <p>Softens or strengthens the motion of the <b>selected keys</b>: each key moves
+            toward (pull) or away from (push) the straight line joining the keys either side
+            of the selection. With no keys selected it works on the pose at the current frame.</p>
+            <ul>
+                <li><span class="key">0</span>: Every selected key on the line (linear)</li>
+                <li><span class="key">50</span>: No change (neutral)</li>
+                <li><span class="key">100</span>: Twice as far from the line</li>
+            </ul>
         </div>
 
         <h2>Options</h2>

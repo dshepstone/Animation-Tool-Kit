@@ -106,16 +106,22 @@ def make_logo_icon(size=32):
     return _generate_icon("generic", "timing", size)
 
 
-def make_variant_icon(tool, variant, size=32):
+def make_variant_icon(tool, variant, size=32, pinned=False):
     """Icon of one of a tool's variant buttons.
 
     A variant with its own PNG uses it; otherwise the tool's icon is drawn
     with a small badge (``variant["badge"]``, see ``BADGES``) in its corner.
+    A pinned button also gets a small white pin at the top.
     """
     if variant.get("icon_file"):
-        return load_or_generate_icon(variant["icon_file"], tool["icon_key"],
+        base = load_or_generate_icon(variant["icon_file"], tool["icon_key"],
                                      tool["group"], size)
-    base = load_or_generate_icon(tool["icon_file"], tool["icon_key"], tool["group"], size)
+        badge = None
+    else:
+        base = load_or_generate_icon(tool["icon_file"], tool["icon_key"], tool["group"], size)
+        badge = variant.get("badge", "dot")
+    if badge is None and not pinned:
+        return base
     pixmap = base.pixmap(size, size)
     if pixmap.isNull() or pixmap.width() != size:
         pixmap = pixmap.scaled(size, size, QtCore.Qt.KeepAspectRatio,
@@ -123,9 +129,30 @@ def make_variant_icon(tool, variant, size=32):
     painter = QtGui.QPainter(pixmap)
     painter.setRenderHint(QtGui.QPainter.Antialiasing)
     accent = GROUP_COLORS.get(tool["group"], GROUP_COLORS["settings"])
-    draw_badge(painter, variant.get("badge", "dot"), accent, size)
+    if badge is not None:
+        draw_badge(painter, badge, accent, size)
+    if pinned:
+        draw_pin(painter, size)
     painter.end()
     return QtGui.QIcon(pixmap)
+
+
+def draw_pin(painter, size):
+    """Small white push pin at the top of an icon (pinned buttons)."""
+    s = float(size)
+    cx, top = s * 0.5, s * 0.03
+    head_r = s * 0.11
+    outline = QtGui.QPen(QtGui.QColor("#151515"), max(1.0, s * 0.03))
+    painter.save()
+    painter.translate(cx, top + head_r)
+    painter.rotate(30)
+    painter.setPen(QtGui.QPen(QtGui.QColor("#f2f2f2"), max(1.2, s * 0.045)))
+    painter.drawLine(QtCore.QPointF(0, head_r * 0.6), QtCore.QPointF(0, head_r * 2.4))
+    painter.setPen(outline)
+    painter.setBrush(QtGui.QColor("#ffffff"))
+    painter.drawEllipse(QtCore.QPointF(0, 0), head_r, head_r)
+    painter.drawRect(QtCore.QRectF(-head_r * 0.55, head_r * 0.45, head_r * 1.1, head_r * 0.6))
+    painter.restore()
 
 
 def draw_badge(painter, badge, accent, size):
@@ -188,6 +215,81 @@ def draw_badge(painter, badge, accent, size):
         painter.drawPolyline(QtGui.QPolygonF([
             QtCore.QPointF(c.x() - k, c.y()), QtCore.QPointF(c.x() - k * 0.2, c.y() + k * 0.7),
             QtCore.QPointF(c.x() + k, c.y() - k * 0.7)]))
+    elif badge in ("bounce", "flow"):
+        path = QtGui.QPainterPath(QtCore.QPointF(c.x() - k, c.y() - k * 0.7))
+        if badge == "bounce":     # sharp V at the contact
+            path.lineTo(QtCore.QPointF(c.x(), c.y() + k * 0.8))
+            path.lineTo(QtCore.QPointF(c.x() + k, c.y() - k * 0.7))
+        else:                     # smooth S
+            path.cubicTo(QtCore.QPointF(c.x(), c.y() - k * 1.6),
+                         QtCore.QPointF(c.x(), c.y() + k * 1.6),
+                         QtCore.QPointF(c.x() + k, c.y() + k * 0.7))
+        painter.drawPath(path)
+    elif badge == "cycle":
+        painter.drawArc(QtCore.QRectF(c.x() - k, c.y() - k, 2 * k, 2 * k), 60 * 16, 290 * 16)
+        tip = QtCore.QPointF(c.x() + k * 0.5, c.y() - k * 0.87)
+        painter.drawLine(tip, QtCore.QPointF(tip.x() - k * 0.55, tip.y() - k * 0.25))
+        painter.drawLine(tip, QtCore.QPointF(tip.x() - k * 0.2, tip.y() + k * 0.5))
+    elif badge in ("cut", "delete"):
+        painter.drawLine(QtCore.QPointF(c.x() - k * 0.75, c.y() - k * 0.75),
+                         QtCore.QPointF(c.x() + k * 0.75, c.y() + k * 0.75))
+        painter.drawLine(QtCore.QPointF(c.x() + k * 0.75, c.y() - k * 0.75),
+                         QtCore.QPointF(c.x() - k * 0.75, c.y() + k * 0.75))
+        if badge == "cut":        # scissor rings
+            for sx in (-1, 1):
+                painter.drawEllipse(QtCore.QPointF(c.x() + sx * k * 0.75, c.y() + k * 0.75),
+                                    k * 0.28, k * 0.28)
+    elif badge in ("paste", "paste_rel"):
+        painter.drawLine(QtCore.QPointF(c.x(), c.y() - k), QtCore.QPointF(c.x(), c.y() + k * 0.4))
+        painter.drawLine(QtCore.QPointF(c.x(), c.y() + k * 0.4),
+                         QtCore.QPointF(c.x() - k * 0.5, c.y() - k * 0.1))
+        painter.drawLine(QtCore.QPointF(c.x(), c.y() + k * 0.4),
+                         QtCore.QPointF(c.x() + k * 0.5, c.y() - k * 0.1))
+        painter.drawLine(QtCore.QPointF(c.x() - k, c.y() + k * 0.9),
+                         QtCore.QPointF(c.x() + k, c.y() + k * 0.9))
+        if badge == "paste_rel":
+            painter.drawLine(QtCore.QPointF(c.x() + k * 0.45, c.y() - k * 0.75),
+                             QtCore.QPointF(c.x() + k, c.y() - k * 0.75))
+            painter.drawLine(QtCore.QPointF(c.x() - k, c.y() - k * 0.75),
+                             QtCore.QPointF(c.x() - k * 0.45, c.y() - k * 0.75))
+    elif badge == "clear":
+        painter.drawPolygon(QtGui.QPolygonF([
+            QtCore.QPointF(c.x(), c.y() - k), QtCore.QPointF(c.x() + k * 0.7, c.y()),
+            QtCore.QPointF(c.x(), c.y() + k), QtCore.QPointF(c.x() - k * 0.7, c.y())]))
+        painter.drawLine(QtCore.QPointF(c.x() - k, c.y() + k), QtCore.QPointF(c.x() + k, c.y() - k))
+    elif badge == "all":
+        for dx, dy in ((-0.5, -0.5), (0.5, -0.5), (-0.5, 0.5), (0.5, 0.5)):
+            painter.setBrush(fg)
+            painter.drawEllipse(QtCore.QPointF(c.x() + dx * k, c.y() + dy * k), k * 0.22, k * 0.22)
+    elif badge == "character":
+        painter.drawEllipse(QtCore.QPointF(c.x(), c.y() - k * 0.55), k * 0.32, k * 0.32)
+        painter.drawLine(QtCore.QPointF(c.x(), c.y() - k * 0.2), QtCore.QPointF(c.x(), c.y() + k * 0.4))
+        painter.drawLine(QtCore.QPointF(c.x() - k * 0.7, c.y() - k * 0.05),
+                         QtCore.QPointF(c.x() + k * 0.7, c.y() - k * 0.05))
+        painter.drawLine(QtCore.QPointF(c.x(), c.y() + k * 0.4), QtCore.QPointF(c.x() - k * 0.5, c.y() + k))
+        painter.drawLine(QtCore.QPointF(c.x(), c.y() + k * 0.4), QtCore.QPointF(c.x() + k * 0.5, c.y() + k))
+    elif badge == "relative":     # two linked rings
+        painter.drawEllipse(QtCore.QPointF(c.x() - k * 0.45, c.y()), k * 0.5, k * 0.5)
+        painter.drawEllipse(QtCore.QPointF(c.x() + k * 0.45, c.y()), k * 0.5, k * 0.5)
+    elif badge == "group":        # square holding three dots
+        painter.drawRect(QtCore.QRectF(c.x() - k, c.y() - k, 2 * k, 2 * k))
+        painter.setBrush(fg)
+        for dx, dy in ((-0.4, 0.35), (0.4, 0.35), (0, -0.4)):
+            painter.drawEllipse(QtCore.QPointF(c.x() + dx * k, c.y() + dy * k), k * 0.2, k * 0.2)
+    elif badge == "bake":         # arrow down onto a key line
+        painter.drawLine(QtCore.QPointF(c.x(), c.y() - k), QtCore.QPointF(c.x(), c.y() + k * 0.3))
+        painter.drawLine(QtCore.QPointF(c.x(), c.y() + k * 0.3),
+                         QtCore.QPointF(c.x() - k * 0.5, c.y() - k * 0.2))
+        painter.drawLine(QtCore.QPointF(c.x(), c.y() + k * 0.3),
+                         QtCore.QPointF(c.x() + k * 0.5, c.y() - k * 0.2))
+        painter.setBrush(fg)
+        painter.drawRect(QtCore.QRectF(c.x() - k, c.y() + k * 0.7, 2 * k, k * 0.3))
+    elif badge == "cancel":       # back arrow
+        painter.drawArc(QtCore.QRectF(c.x() - k * 0.8, c.y() - k * 0.6, k * 1.8, k * 1.6),
+                        -90 * 16, 220 * 16)
+        tip = QtCore.QPointF(c.x() - k * 0.55, c.y() - k * 0.45)
+        painter.drawLine(tip, QtCore.QPointF(tip.x() + k * 0.5, tip.y() - k * 0.4))
+        painter.drawLine(tip, QtCore.QPointF(tip.x() + k * 0.5, tip.y() + k * 0.4))
     elif isinstance(badge, str) and len(badge) <= 2:
         font = QtGui.QFont()
         font.setPixelSize(max(6, int(r * 1.5)))
@@ -201,7 +303,9 @@ def draw_badge(painter, badge, accent, size):
 
 
 BADGES = ("plus", "minus", "camera", "offset", "tracking", "style", "range",
-          "eye", "selected", "dot")
+          "eye", "selected", "bounce", "flow", "cycle", "cut", "delete", "paste",
+          "paste_rel", "clear", "all", "character", "relative", "group", "bake",
+          "cancel", "dot")
 
 
 def draw_expand_arrow(painter, rect, expanded, vertical=False, color=None):
@@ -348,6 +452,9 @@ def _draw_symbol(painter, icon_key, accent, size):
         "stagger":  _draw_stagger,
         "cleanup":  _draw_cleanup,
         "tweaker":  _draw_tweaker,
+        "key_edit": _draw_key_edit,
+        "tumble":   _draw_tumble,
+        "temp_ctrl": _draw_temp_ctrl,
     }
 
     fn = dispatch.get(icon_key, _draw_generic)
@@ -746,6 +853,62 @@ def _draw_arc_trail(painter, accent, s, m):
             painter.drawEllipse(p, r, r)
     painter.setBrush(_FG_COLOR)
     painter.drawEllipse(pts[6], s * 0.09, s * 0.09)
+
+
+def _draw_key_edit(painter, accent, s, m):
+    """Two stacked key diamonds (a copied key) over a timeline."""
+    y = s * 0.72
+    painter.setPen(_pen(accent.darker(150), s * 0.045))
+    painter.drawLine(QtCore.QPointF(m, y), QtCore.QPointF(s - m, y))
+    for i in range(5):
+        x = m + (s - 2 * m) * i / 4.0
+        painter.drawLine(QtCore.QPointF(x, y - s * 0.04), QtCore.QPointF(x, y + s * 0.04))
+
+    def diamond(cx, cy, r, fill):
+        painter.setPen(_pen(accent, s * 0.05))
+        painter.setBrush(fill)
+        painter.drawPolygon(QtGui.QPolygonF([
+            QtCore.QPointF(cx, cy - r), QtCore.QPointF(cx + r, cy),
+            QtCore.QPointF(cx, cy + r), QtCore.QPointF(cx - r, cy)]))
+
+    r = s * 0.16
+    diamond(s * 0.40, s * 0.40, r, QtGui.QBrush(_BG_COLOR))
+    diamond(s * 0.58, s * 0.50, r, QtGui.QBrush(accent))
+
+
+def _draw_tumble(painter, accent, s, m):
+    """An orbit around a selected object: tilted ellipse with an arrow."""
+    cx, cy = s / 2.0, s / 2.0
+    painter.setPen(_pen(accent, s * 0.06))
+    painter.setBrush(QtCore.Qt.NoBrush)
+    rect = QtCore.QRectF(m, cy - s * 0.17, s - 2 * m, s * 0.34)
+    painter.drawArc(rect, 200 * 16, 300 * 16)
+    tip = QtCore.QPointF(m + s * 0.05, cy + s * 0.06)
+    painter.setPen(QtCore.Qt.NoPen)
+    painter.setBrush(accent)
+    painter.drawPolygon(QtGui.QPolygonF([
+        tip, QtCore.QPointF(tip.x() + s * 0.15, tip.y() - s * 0.02),
+        QtCore.QPointF(tip.x() + s * 0.04, tip.y() - s * 0.14)]))
+    painter.setBrush(_FG_COLOR)
+    box = s * 0.11
+    painter.drawRect(QtCore.QRectF(cx - box, cy - box, 2 * box, 2 * box))
+
+
+def _draw_temp_ctrl(painter, accent, s, m):
+    """An orb (three rings) over a small rig control square: a temporary
+    control that drives the rig."""
+    c = QtCore.QPointF(s * 0.44, s * 0.42)
+    r = s * 0.3
+    painter.setBrush(QtCore.Qt.NoBrush)
+    painter.setPen(_pen(accent, s * 0.055))
+    painter.drawEllipse(c, r, r)
+    painter.drawEllipse(c, r, r * 0.38)
+    painter.drawEllipse(c, r * 0.38, r)
+    painter.setPen(_pen(_FG_COLOR, s * 0.05))
+    box = s * 0.12
+    painter.drawRect(QtCore.QRectF(s * 0.78 - box, s * 0.8 - box, 2 * box, 2 * box))
+    painter.drawLine(QtCore.QPointF(c.x() + r * 0.72, c.y() + r * 0.72),
+                     QtCore.QPointF(s * 0.78 - box, s * 0.8 - box))
 
 
 def _draw_library(painter, accent, s, m):

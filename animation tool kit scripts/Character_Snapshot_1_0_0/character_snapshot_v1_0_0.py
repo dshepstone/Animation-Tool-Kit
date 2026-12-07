@@ -386,12 +386,67 @@ def _get_all_nurbs_controls():
     return result
 
 
+_CONTROL_SET_WORDS = ("control", "ctrl", "anim")
+
+
+def _set_members(object_set, seen=None):
+    """Transforms in *object_set*, following nested sets."""
+    seen = seen if seen is not None else set()
+    if object_set in seen:
+        return []
+    seen.add(object_set)
+    out = []
+    for member in cmds.sets(object_set, query=True) or []:
+        try:
+            if cmds.nodeType(member) == "objectSet":
+                out += _set_members(member, seen)
+                continue
+        except Exception:
+            continue
+        out += cmds.ls(member, type="transform", long=True) or []
+    return out
+
+
+def control_set_members(prefix=None):
+    """Members of the rig's control sets (``*controlSet*``, ``*ctrl*``,
+    ``*anim*`` object sets) that have keyable channels.
+
+    Riggers list every animation control in such a set, including controls
+    that are not NURBS curves (locators, joints, empty transforms) and,
+    sometimes, controls outside the rig's namespace.
+    """
+    pattern = "*" if prefix in (None, DEFAULT_PREFIX) else prefix + ":*"
+    found, seen = [], set()
+    for object_set in cmds.ls(pattern, type="objectSet") or []:
+        leaf = object_set.split(":")[-1].lower()
+        if not any(word in leaf for word in _CONTROL_SET_WORDS):
+            continue
+        if cmds.nodeType(object_set) != "objectSet":
+            continue                        # shading groups and the like
+        for node in _set_members(object_set):
+            if node in seen:
+                continue
+            seen.add(node)
+            try:
+                if cmds.listAttr(node, keyable=True, unlocked=True):
+                    found.append(node)
+            except Exception:
+                pass
+    return found
+
+
 def _get_controls_for_prefix_in_scene(prefix):
-    """All scene NURBS controls whose namespace matches *prefix*."""
+    """All scene controls of *prefix*: NURBS-curve controls in its namespace
+    plus every member of the rig's control sets."""
     all_ctrls = _get_all_nurbs_controls()
     if prefix is None:
-        return all_ctrls
-    return [c for c in all_ctrls if _detect_prefix(c) == prefix]
+        found = all_ctrls
+    else:
+        found = [c for c in all_ctrls if _detect_prefix(c) == prefix]
+    for node in control_set_members(prefix):
+        if node not in found:
+            found.append(node)
+    return found
 
 
 # ---------------------------------------------------------------------------

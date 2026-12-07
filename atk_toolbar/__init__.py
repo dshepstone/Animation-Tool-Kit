@@ -8,7 +8,7 @@ Public API
     atk_toolbar.toggle()  # show when hidden, hide when shown (shelf button)
 """
 
-__version__ = "1.1.35"
+__version__ = "1.1.36"
 __release_date__ = "2026-12-06"   # YYYY-MM-DD, shown in the What's New dialog
 __author__  = "Animation Tool Kit"
 
