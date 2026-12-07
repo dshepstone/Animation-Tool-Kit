@@ -16,7 +16,7 @@ design: our own names, icons and UI, nothing copied from other toolkits.
 | G | Cycle match tangent | Tangent Tools action: makes the last key's tangent match the first key's so a cycle loops without a hitch. Shift+click matches the first key to the last. | `tangent_tools/core.py` |
 | H | Pull / push keys (amp / deamp) | New **PP** mode on the Inbetweener slider (window and toolbar slider). Scales the selected keys away from (push) or toward (pull) the straight line between the keys either side; fully left makes them linear. | `vertex_tweener.py` |
 
-Phase 1 ships as a test ZIP built from the branch (not released).
+Phase 1 was tested as ZIPs built from the branch and released as 1.1.36.
 
 After the first test (test1):
 
@@ -26,12 +26,12 @@ After the first test (test1):
 - Every tool starts collapsed; any action button can be pinned to stay on
   the bar (small white pin on its icon).
 
-## Phase 2: larger tools (after phase 1 is tested)
+## Phase 2: larger tools (ZIP for testing: 1.1.37)
 
 | # | Request | Notes |
 |---|---|---|
-| I | Micro control | ATK already has **Micro Manipulator**. Phase 2 adds a one-click on/off variant (precision drag without opening the window) once you say what you miss in the current tool. |
-| J | Temp Controls | **v1 in test3:** world, relative (last selected carries them) and group spaces; bake down on the rig's key times or every frame; cancel restores the original curves; one undo step each. `Temp_Controls_1_0_0/temp_controls.py`, checked by `tests/check_temp_controls_maya.py`. Later: grab/release (switch space mid-shot), object space. |
+| I | Micro control | **Built in 1.1.37 as Micro Mode** (`Micro_Mode_1_0_0/micro_mode.py`): one click turns the viewport into a slow drag tool (no window). Drag = move in the view plane; channels highlighted in the Channel Box = drag just those; Shift = one direction; Ctrl = turn around the view axis. Speed 1-50 % on the right-click menu. Built without waiting for feedback on Micro Manipulator: adjust after testing. |
+| J | Temp Controls | **v1 in 1.1.36:** world, relative (last selected carries them) and group spaces; bake down on the rig's key times or every frame; cancel restores the original curves; one undo step each. **1.1.37 (Temp Controls 1.1.0):** Object space (the control's own axes at the current frame); Grab / Release from the current frame (keep motion, or hold pose); one undo step each. `Temp_Controls_1_0_0/temp_controls.py`, checked by `tests/check_temp_controls_maya.py` and `tests/check_phase2_maya.py`. |
 
 ## Not in scope
 

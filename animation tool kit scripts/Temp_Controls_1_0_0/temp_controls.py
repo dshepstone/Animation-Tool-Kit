@@ -11,6 +11,15 @@ animation can be edited in a different space:
   held by a prop, a character riding a vehicle).
 * **Group**: one group control at the centre carries a temp control for each
   selected rig control: move, turn or scale the whole set together.
+* **Object**: each temp control's axes are the rig control's own axes, fixed
+  at the current frame: slide a hand along its own forward axis for the
+  whole shot, or move a COG along a slope.
+
+Spaces can change mid-shot. **Grab** (temp controls selected, then last the
+object to grab) makes them move with that object from the current frame on;
+**Release** puts them back in their own space from the current frame on.
+Both keep the motion as it is (no pop), so only later edits change: or, with
+the *Hold pose* option, a grabbed control sticks to the object.
 
 When done, **Bake Down** samples the rig controls over the range, removes the
 setup and keys the rig controls (keys outside the range are kept). **Cancel**
@@ -34,9 +43,14 @@ TR = ("translateX", "translateY", "translateZ", "rotateX", "rotateY", "rotateZ")
 OPT_KEYS = "atkTempControlsKeyMode"       # "keys" | "frames"
 OPT_RANGE = "atkTempControlsRangeMode"    # "auto" | "playback" | "scene"
 OPT_SIZE = "atkTempControlsSize"          # size multiplier
+OPT_GRAB = "atkTempControlsGrabMode"      # "keep" | "hold"
+
+SPACE_RIG = "atkSpaceRig"         # bool attr on the node that holds a temp's spaces
+SPACE_NODE = "atkSpaceNode"       # bool attr on the node a temp control sits under
 
 COLORS = {"world": (1.0, 0.55, 0.1), "relative": (0.3, 0.8, 1.0),
-          "group": (1.0, 0.9, 0.2), "member": (0.85, 0.5, 1.0)}
+          "group": (1.0, 0.9, 0.2), "member": (0.85, 0.5, 1.0),
+          "object": (0.4, 1.0, 0.5)}
 
 
 # ---------------------------------------------------------------------------
@@ -310,7 +324,8 @@ def create(space="world"):
     """Create temp controls for the selected rig controls.
 
     ``space`` is ``"world"``, ``"relative"`` (the last selected object
-    carries them) or ``"group"`` (one group control carries them all).
+    carries them), ``"group"`` (one group control carries them all) or
+    ``"object"`` (each one uses its rig control's axes at the current frame).
     """
     selection = cmds.ls(selection=True, long=True) or []
     carrier = None
@@ -360,7 +375,10 @@ def create(space="world"):
             leaf = ctrl.split("|")[-1].split(":")[-1]
             color = COLORS["member" if space == "group" else space]
             temp = _make_orb(leaf + "_TEMP", _ctrl_radius(ctrl), color)
-            temp = _long(cmds.parent(temp, parent)[0])
+            holder = parent
+            if space == "object":
+                holder = _object_frame(ctrl, leaf, root)
+            temp = _long(cmds.parent(temp, holder)[0])
             original = _original_state(ctrl, channels)
             _store(temp, ctrl, space, start, end, original)
             times = bake_times(ctrl, start, end)
@@ -385,6 +403,25 @@ def create_relative():
 
 def create_group():
     return create("group")
+
+
+def create_object():
+    return create("object")
+
+
+def _object_frame(ctrl, leaf, root):
+    """A fixed transform with the rig control's position and axes at the
+    current frame: the temp control's channels read along those axes."""
+    frame = cmds.createNode("transform", name="atkTempAxes_" + leaf, parent=root)
+    frame = _long(frame)
+    cmds.setAttr(frame + ".rotateOrder", cmds.getAttr(ctrl + ".rotateOrder"))
+    cmds.xform(frame, worldSpace=True, translation=cmds.xform(
+        ctrl, query=True, worldSpace=True, rotatePivot=True))
+    cmds.xform(frame, worldSpace=True, rotation=cmds.xform(
+        ctrl, query=True, worldSpace=True, rotation=True))
+    for attr in TR + ("scaleX", "scaleY", "scaleZ"):
+        cmds.setAttr("{}.{}".format(frame, attr), lock=True)
+    return frame
 
 
 # ---------------------------------------------------------------------------
@@ -524,7 +561,7 @@ def bake_down():
                                                    attribute=rot) or [])
                 except Exception:
                     pass
-            cmds.delete(temp)
+            _delete_temp(temp)
             done += 1
         _cleanup_root()
         if done:
@@ -559,12 +596,217 @@ def cancel():
                         except Exception:
                             pass
                 restored.append(ctrl)
-            cmds.delete(temp)
+            _delete_temp(temp)
             done += 1
         _cleanup_root()
         if restored:
             cmds.select(restored)
     _message("removed {} temp control(s), original animation kept".format(done))
+    return done
+
+
+# ---------------------------------------------------------------------------
+# Grab / release: change a temp control's space mid-shot
+# ---------------------------------------------------------------------------
+
+def _short(node):
+    return node.split("|")[-1].split(":")[-1]
+
+
+def _has_attr(node, attr):
+    try:
+        return cmds.attributeQuery(attr, node=node, exists=True)
+    except Exception:
+        return False
+
+
+def _space_rig_of(temp):
+    """The node holding the temp control's spaces, or None."""
+    parents = cmds.listRelatives(temp, parent=True, fullPath=True) or []
+    if parents and _has_attr(parents[0], SPACE_NODE):
+        rig = cmds.listRelatives(parents[0], parent=True, fullPath=True) or []
+        return rig[0] if rig else None
+    return None
+
+
+def _delete_temp(temp):
+    """Delete a temp control and the spaces it was given by grab/release."""
+    rig = _space_rig_of(temp)
+    cmds.delete(rig or temp)
+
+
+def _ensure_space(temp):
+    """Put the temp control under a space node (once) and return
+    ``(temp, space, rig, constraint)``.
+
+    The space node starts at the temp control's own space ("home": the world,
+    the carrier of a relative setup, the group control...): a static target
+    under the same parent, so nothing moves.
+    """
+    parent = (cmds.listRelatives(temp, parent=True, fullPath=True) or [None])[0]
+    if parent and _has_attr(parent, SPACE_NODE):
+        space = parent
+        rig = cmds.listRelatives(space, parent=True, fullPath=True)[0]
+    else:
+        leaf = _short(temp)
+        rig = _long(cmds.createNode("transform", name=leaf + "_spaces", parent=parent))
+        cmds.addAttr(rig, ln=SPACE_RIG, at="bool", dv=True)
+        space = _long(cmds.createNode("transform", name=leaf + "_space", parent=rig))
+        cmds.addAttr(space, ln=SPACE_NODE, at="bool", dv=True)
+        home = cmds.createNode("transform", name=leaf + "_home", parent=rig)
+        cmds.parentConstraint(home, space, maintainOffset=False,
+                              name=leaf + "_spaceCon")
+        temp = _long(cmds.parent(temp, space, relative=True)[0])
+    cons = cmds.listRelatives(space, type="parentConstraint", fullPath=True) or []
+    return temp, space, rig, cons[0]
+
+
+def _weights(con, space):
+    aliases = cmds.parentConstraint(con, query=True, weightAliasList=True) or []
+    return ["{}.{}".format(con, a) for a in aliases]
+
+
+def _key_step(plug, t, value):
+    cmds.setKeyframe(plug, time=t, value=value)
+    cmds.keyTangent(plug, time=(t, t), outTangentType="step")
+
+
+def switch_times(times, t0):
+    """Sample times after the switch frame (the switch frame itself keeps
+    its pose because the new space's offset is taken there)."""
+    return [t for t in times if t > t0 + 1e-6]
+
+
+def _switch(temp, carrier, t0, hold):
+    """From frame *t0* on, the temp control moves with *carrier* (or, with
+    no carrier, with its home space again). Returns the temp's new name."""
+    data = _data(temp)
+    start, end = data.get("start", t0), data.get("end", t0)
+    if t0 < start - 1e-6 or t0 > end + 1e-6:
+        _warn("{}: frame {:g} is outside its range {:g}-{:g}, skipped."
+              .format(_short(temp), t0, start, end))
+        return None
+    # Pin the pose at the switch frame, then sample the motion after it.
+    cmds.currentTime(t0, update=True)
+    cmds.setKeyframe(temp, attribute=list(TR), time=t0)
+    samples = []
+    if not hold:
+        for t in switch_times(key_times(temp, t0, end), t0):
+            cmds.currentTime(t, update=True)
+            samples.append((t, cmds.xform(temp, query=True, worldSpace=True, rotatePivot=True),
+                            cmds.xform(temp, query=True, worldSpace=True, rotation=True)))
+    cmds.currentTime(t0, update=True)
+    temp, space, rig, con = _ensure_space(temp)
+    leaf = _short(temp)
+    before = _weights(con, space)
+    # Each switch gets its own target: a node that follows the carrier (or
+    # stays put in the home space) with a child placed where the space node
+    # is at t0. Constraining to that child needs no constraint offsets, so
+    # the space node does not move at the switch frame.
+    here = cmds.xform(space, query=True, worldSpace=True, matrix=True)
+    tag = "grab_{}".format(_short(carrier)) if carrier else "release"
+    name = "{}_{}_f{:g}".format(leaf, tag, t0).replace(".", "_").replace("-", "m")
+    follow = _long(cmds.createNode("transform", name=name, parent=rig))
+    if carrier:
+        cmds.parentConstraint(carrier, follow, maintainOffset=False)
+    target = _long(cmds.createNode("transform", name=name + "_at", parent=follow))
+    cmds.xform(target, worldSpace=True, matrix=here)
+    for plug in before:          # hold the old weights before t0
+        if not cmds.keyframe(plug, query=True, keyframeCount=True):
+            _key_step(plug, start, cmds.getAttr(plug))
+    cmds.parentConstraint(target, space, maintainOffset=False)
+    weights = _weights(con, space)
+    new = [w for w in weights if w not in before]
+    # A switch replaces any later ones: the new space holds to the end.
+    for plug in weights:
+        cmds.cutKey(plug, time=(t0 + 1e-3, end + 1e6), clear=True)
+        if plug in new and t0 > start + 1e-6:
+            _key_step(plug, start, 0.0)
+        _key_step(plug, t0, 1.0 if plug in new else 0.0)
+    cmds.currentTime(t0, update=True)
+    if hold:
+        cmds.cutKey(temp, attribute=list(TR), time=(t0 + 1e-3, end + 1e6), clear=True)
+        cmds.setKeyframe(temp, attribute=list(TR), time=t0)
+    else:
+        for t, pos, rot in samples:
+            cmds.currentTime(t, update=True)
+            cmds.xform(temp, worldSpace=True, translation=pos)
+            cmds.xform(temp, worldSpace=True, rotation=rot)
+            cmds.setKeyframe(temp, attribute=list(TR), time=t)
+        try:
+            cmds.filterCurve(cmds.keyframe(temp, query=True, name=True,
+                                           attribute=["rotateX", "rotateY", "rotateZ"]) or [])
+        except Exception:
+            pass
+    return temp
+
+
+def _temps_in(nodes):
+    picked = []
+    for node in nodes:
+        if is_temp_control(node):
+            picked.append(node)
+        elif _has_attr(node, TAG + "Group"):
+            picked += [n for n in (cmds.listRelatives(node, allDescendents=True,
+                                                      fullPath=True) or [])
+                       if is_temp_control(n)]
+        else:
+            temp = _temp_for(node)
+            if temp:
+                picked.append(temp)
+    return list(dict.fromkeys(picked))
+
+
+def grab():
+    """Select temp controls (or their rig controls), then last the object to
+    grab: from the current frame on they move with it."""
+    selection = cmds.ls(selection=True, long=True) or []
+    if len(selection) < 2:
+        _warn("select the temp controls, then (last) the object to grab.")
+        return []
+    carrier = selection[-1]
+    temps = _temps_in(selection[:-1])
+    if not temps:
+        _warn("select temp controls (or rig controls that have one), then the object.")
+        return []
+    if is_temp_control(carrier) and carrier in temps:
+        _warn("the object to grab cannot be one of the grabbing controls.")
+        return []
+    hold = _opt(OPT_GRAB, "keep") == "hold"
+    t0 = cmds.currentTime(query=True)
+    done = []
+    with _Chunk("atkTempControlsGrab"):
+        for temp in temps:
+            new = _switch(temp, carrier, t0, hold)
+            if new:
+                done.append(new)
+        if done:
+            cmds.select(done)
+    if done:
+        _message("{} control(s) grab {} from frame {:g}{}".format(
+            len(done), _short(carrier), t0, " (pose held)" if hold else ""))
+    return done
+
+
+def release():
+    """From the current frame on, the selected temp controls move in their
+    own space again (world, group or relative carrier)."""
+    selection = cmds.ls(selection=True, long=True) or []
+    temps = [t for t in _temps_in(selection) if _space_rig_of(t)]
+    if not temps:
+        _warn("select temp controls that grabbed something.")
+        return []
+    t0 = cmds.currentTime(query=True)
+    done = []
+    with _Chunk("atkTempControlsRelease"):
+        for temp in temps:
+            new = _switch(temp, None, t0, False)
+            if new:
+                done.append(new)
+        if done:
+            cmds.select(done)
+    if done:
+        _message("{} control(s) released from frame {:g}".format(len(done), t0))
     return done
 
 
@@ -597,7 +839,7 @@ def show():
     win = "atkTempControlsWin"
     if cmds.window(win, exists=True):
         cmds.deleteUI(win)
-    cmds.window(win, title=TITLE, widthHeight=(300, 330), sizeable=False)
+    cmds.window(win, title=TITLE, widthHeight=(300, 470), sizeable=False)
     cmds.columnLayout(adjustableColumn=True, rowSpacing=6, columnOffset=("both", 8))
     cmds.text(label="Select rig controls, then:", align="left", height=22)
     cmds.button(label="World Space", height=28, command=lambda *_: create("world"),
@@ -607,6 +849,26 @@ def show():
                 annotation="The last selected object carries the temp controls.")
     cmds.button(label="Group Control", height=28, command=lambda *_: create("group"),
                 annotation="One group control carries a temp control for each control.")
+    cmds.button(label="Object Space (Control's Own Axes)", height=28,
+                command=lambda *_: create("object"),
+                annotation="Each temp control uses its rig control's axes at the current frame.")
+    cmds.separator(height=8, style="in")
+    cmds.text(label="Change space at the current frame:", align="left", height=20)
+    cmds.rowLayout(numberOfColumns=2, adjustableColumn=1, columnAttach2=("both", "both"))
+    cmds.button(label="Grab Last Selected", height=26, command=lambda *_: grab(),
+                annotation="Select temp controls, then the object: from this frame on "
+                           "they move with it.")
+    cmds.button(label="Release", height=26, width=90, command=lambda *_: release(),
+                annotation="From this frame on the temp controls are back in their own space.")
+    cmds.setParent("..")
+    grab_mode = _opt(OPT_GRAB, "keep")
+    cmds.radioButtonGrp(label="Grab", labelArray2=["Keep motion", "Hold pose"],
+                        numberOfRadioButtons=2, columnWidth3=(60, 100, 90),
+                        select=1 if grab_mode == "keep" else 2,
+                        annotation="Keep motion: nothing moves, later edits follow the object. "
+                                   "Hold pose: the control sticks to the object.",
+                        onCommand1=lambda *_: set_option(OPT_GRAB, "keep"),
+                        onCommand2=lambda *_: set_option(OPT_GRAB, "hold"))
     cmds.separator(height=8, style="in")
     cmds.button(label="Bake Down", height=28, backgroundColor=(0.3, 0.45, 0.3),
                 command=lambda *_: bake_down(),

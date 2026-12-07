@@ -320,6 +320,32 @@ TOOL_REGISTRY = [
         "version":   "1.0.1",
     },
     {
+        "id":        "micro_mode",
+        "label":     "Micro Mode",
+        "tooltip":   "One click for slow, precise drags in the viewport (no window)",
+        "module":    "micro_mode",
+        "launch_fn": "toggle",
+        "quick_tip": "Click: on / off<br>"
+                     "Drag in the viewport: move in the view plane, slowly<br>"
+                     "Shift: one direction &middot; Ctrl: turn<br>"
+                     "Channels highlighted in the Channel Box: drag just those<br>"
+                     "Right-click: speed",
+        "icon_file": "micro_mode.png",
+        "icon_key":  "micro",
+        "group":     "viewport",
+        "version":   "1.0.0",
+        "context_actions": [
+            ("Micro Mode: On",  "turn_on"),
+            ("Micro Mode: Off", "turn_off"),
+            None,
+            ("Speed 1 %",  "speed_1"),
+            ("Speed 5 %",  "speed_5"),
+            ("Speed 10 %", "speed_10"),
+            ("Speed 25 %", "speed_25"),
+            ("Speed 50 %", "speed_50"),
+        ],
+    },
+    {
         "id":        "temp_pivot",
         "label":     "Temp Pivot",
         "tooltip":   "Create temporary non-destructive rotation pivots for animation",
@@ -362,7 +388,8 @@ TOOL_REGISTRY = [
         "id":        "temp_controls",
         "label":     "Temp Controls",
         "tooltip":   "Temporary controls that drive rig controls: animate in "
-                     "world, relative or group space, then bake down",
+                     "world, relative, group or object space, grab and release "
+                     "mid-shot, then bake down",
         "module":    "temp_controls",
         "launch_fn": "show",
         "quick_fn":  "click",
@@ -371,12 +398,16 @@ TOOL_REGISTRY = [
         "icon_file": "temp_controls.png",
         "icon_key":  "temp_ctrl",
         "group":     "viewport",
-        "version":   "1.0.0",
+        "version":   "1.1.0",
         "expanded_default": False,
         "context_actions": [
             ("Create in World Space",         "create_world"),
             ("Create Relative to Last Selected", "create_relative"),
             ("Create Group Control",          "create_group"),
+            ("Create in Object Space",        "create_object"),
+            None,
+            ("Grab Last Selected (from this frame)", "grab"),
+            ("Release (from this frame)",     "release"),
             None,
             ("Bake Down",                     "bake_down"),
             ("Cancel (Keep Original Animation)", "cancel"),
@@ -389,6 +420,15 @@ TOOL_REGISTRY = [
             {"id": "group", "label": "Temp Controls: Group", "fn": "create_group",
              "badge": "group", "tip": "One group control moves, turns or scales "
                                       "all the selected controls."},
+            {"id": "object", "label": "Temp Controls: Object Space", "fn": "create_object",
+             "badge": "object", "tip": "Each temp control uses its rig control's own "
+                                       "axes, fixed at the current frame."},
+            {"id": "grab", "label": "Grab", "fn": "grab",
+             "badge": "grab", "tip": "Select temp controls, then (last) an object: "
+                                     "from this frame on they move with it."},
+            {"id": "release", "label": "Release", "fn": "release",
+             "badge": "release", "tip": "From this frame on the selected temp controls "
+                                        "are back in their own space."},
             {"id": "bake", "label": "Bake Down", "fn": "bake_down",
              "badge": "bake", "tip": "Key the rig controls and remove the temp "
                                      "controls (selected ones, else all)."},
