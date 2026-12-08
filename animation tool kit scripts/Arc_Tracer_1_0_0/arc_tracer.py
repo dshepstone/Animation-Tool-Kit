@@ -449,6 +449,8 @@ def refresh(trail, settings=None):
 def refresh_all():
     settings = get_settings()
     for trail in list_trails():
+        if not trail_visible(trail):
+            continue                # resampled when shown again
         try:
             refresh(trail, settings)
         except Exception as exc:
@@ -510,6 +512,7 @@ class _State(object):
                 pass
         self.node_callbacks = []
         trails = list_trails()
+        _refresh_window()
         if not trails:
             self.stop()
             return
@@ -600,6 +603,8 @@ def _on_time_changed():
     settings = get_settings()
     follow = settings["range_mode"] == "around"
     for trail in list_trails():
+        if not trail_visible(trail):
+            continue
         if follow or trail_mode(trail) == "camera":
             try:
                 refresh(trail, settings)
@@ -882,6 +887,66 @@ def toggle_visibility():
              else "Trails shown.")
 
 
+def trail_visible(trail):
+    """True unless this one trail was hidden in the trail list."""
+    try:
+        return bool(cmds.getAttr(trail + ".visibility"))
+    except Exception:
+        return False
+
+
+def set_trail_visible(trail, visible):
+    """Hide or show one trail, keeping it. A shown trail is brought up to
+    date first (hidden trails are not resampled)."""
+    if not cmds.objExists(trail):
+        return
+    with _NoUndo():
+        cmds.setAttr(trail + ".visibility", bool(visible))
+    if visible and not trails_hidden():
+        refresh(trail)
+    _redraw()
+
+
+def show_all_trails():
+    """Show every trail: each one and the whole set."""
+    for trail in list_trails():
+        with _NoUndo():
+            cmds.setAttr(trail + ".visibility", True)
+    set_trails_visible(True)
+
+
+def delete_trails(trails):
+    """Delete the given trails (their trackers go with them)."""
+    trails = [t for t in trails if cmds.objExists(t)]
+    for trail in trails:
+        _delete_trail(trail)
+    _state.trails_changed()
+    _message("Removed %d trail%s." % (len(trails), "" if len(trails) == 1 else "s"))
+    return len(trails)
+
+
+def trail_label(trail):
+    """What the trail list shows: the object and the kind of trail."""
+    target = trail_target(trail)
+    name = _short(target) if target else _short(trail)
+    mode = trail_mode(trail)
+    extra = {"world": "", "camera": "camera space", "tracking": "tracking"}.get(mode, mode)
+    try:
+        if any(abs(v) > 1e-6 for v in cmds.getAttr(trail + ".translate")[0]):
+            extra = (extra + ", offset") if extra else "offset"
+    except Exception:
+        pass
+    return "%s  (%s)" % (name, extra) if extra else name
+
+
+def trail_color(trail):
+    """The trail's past and future colours (0-1 RGB)."""
+    try:
+        return core.palette_colors(cmds.getAttr(trail + ".atkColorIndex"))
+    except Exception:
+        return core.palette_colors(0)
+
+
 # ---------------------------------------------------------------------------
 # Toolbar entry points
 # ---------------------------------------------------------------------------
@@ -1031,6 +1096,98 @@ def show():
     return _window
 
 
+_ACCENT = "#e8b85a"
+
+_WINDOW_STYLE = """
+QDialog#atkArcTracerOptions {
+    background-color: #262626;
+    color: #d8d8d8;
+    font-family: "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+    font-size: 11px;
+}
+QLabel { color: #d8d8d8; }
+QLabel#Title { color: #f2f2f2; font-size: 14px; font-weight: 600; }
+QLabel#Scope { color: #8c8c8c; font-size: 10px; }
+QLabel#SectionHeader { color: %(accent)s; font-size: 10px; font-weight: 700; letter-spacing: 1px; }
+QLabel#Count { color: #8c8c8c; font-size: 10px; }
+QFrame#SectionRule { background-color: #3a3a3a; max-height: 1px; min-height: 1px; }
+QLabel#RowLabel { color: #9a9a9a; font-size: 10px; }
+QLabel#HiddenNote {
+    color: #262626; background-color: %(accent)s; border-radius: 3px;
+    padding: 3px 6px; font-weight: 600;
+}
+QLabel#Status {
+    color: #a8a8a8; font-size: 10px; padding: 4px 6px;
+    background-color: #1f1f1f; border-top: 1px solid #333333;
+}
+QPushButton, QToolButton {
+    background-color: #333333; color: #e6e6e6;
+    border: 1px solid #424242; border-radius: 3px;
+    padding: 3px 8px; min-height: 20px;
+}
+QPushButton:hover, QToolButton:hover { background-color: #3d3d3d; border-color: %(accent)s; }
+QPushButton:pressed, QToolButton:pressed { background-color: #2a2a2a; }
+QPushButton#Danger:hover { border-color: #d0605a; color: #ffd7d4; }
+QToolButton#Disclosure {
+    background: transparent; border: none; color: %(accent)s;
+    font-size: 10px; font-weight: 700; padding: 0; min-height: 14px;
+}
+QListWidget {
+    background-color: #1e1e1e; color: #e0e0e0;
+    border: 1px solid #3a3a3a; border-radius: 3px; outline: 0;
+}
+QListWidget::item { padding: 3px 2px; }
+QListWidget::item:selected { background-color: #4a5e72; color: #ffffff; }
+QListWidget::item:hover:!selected { background-color: #2e2e2e; }
+QListWidget::indicator { width: 13px; height: 13px; }
+QListWidget::indicator:unchecked { background: #2b2b2b; border: 1px solid #5a5a5a; border-radius: 2px; }
+QListWidget::indicator:checked { background: %(accent)s; border: 1px solid %(accent)s; border-radius: 2px; }
+QComboBox, QSpinBox, QDoubleSpinBox {
+    background-color: #333333; color: #e6e6e6;
+    border: 1px solid #424242; border-radius: 3px; padding: 2px 4px;
+}
+QComboBox:hover, QSpinBox:hover, QDoubleSpinBox:hover { border-color: %(accent)s; }
+QComboBox QAbstractItemView { background-color: #2b2b2b; color: #dddddd; selection-background-color: #4a5e72; }
+QRadioButton, QCheckBox { color: #d8d8d8; spacing: 6px; }
+QRadioButton::indicator, QCheckBox::indicator { width: 12px; height: 12px; }
+QCheckBox::indicator:unchecked { background: #2b2b2b; border: 1px solid #5a5a5a; border-radius: 2px; }
+QCheckBox::indicator:checked { background: %(accent)s; border: 1px solid %(accent)s; border-radius: 2px; }
+QRadioButton::indicator:unchecked { background: #2b2b2b; border: 1px solid #5a5a5a; border-radius: 6px; }
+QRadioButton::indicator:checked { background: %(accent)s; border: 1px solid %(accent)s; border-radius: 6px; }
+QToolTip { background-color: #1f1f1f; color: #e0e0e0; border: 1px solid #4a4a4a; }
+""" % {"accent": _ACCENT}
+
+_INTRO = ("Trails show where the selected objects are on every frame, to read "
+          "arcs, spacing and easing. Keys are drawn larger, the current frame "
+          "white; the past and the future take different colours.\n\n"
+          "Trails are not saved with the scene and add nothing to the undo queue.")
+
+
+def _swatch(trail, size=14):
+    """A small two-tone square: the trail's past and future colours."""
+    pix = QtGui.QPixmap(size, size)
+    pix.fill(QtCore.Qt.transparent)
+    try:
+        past, future = trail_color(trail)[:2]
+    except Exception:
+        past = future = (0.8, 0.8, 0.8)
+
+    def qc(rgb):
+        return QtGui.QColor.fromRgbF(*[min(1.0, max(0.0, float(c))) for c in rgb[:3]])
+
+    painter = QtGui.QPainter(pix)
+    try:
+        painter.setRenderHint(QtGui.QPainter.Antialiasing)
+        half = size // 2
+        painter.fillRect(1, 1, half - 1, size - 2, qc(past))
+        painter.fillRect(half, 1, size - half - 1, size - 2, qc(future))
+        painter.setPen(QtGui.QPen(QtGui.QColor("#111111"), 1))
+        painter.drawRect(0, 0, size - 1, size - 1)
+    finally:
+        painter.end()
+    return QtGui.QIcon(pix)
+
+
 if QtWidgets is not None:
     class _OptionsWindow(QtWidgets.QDialog):
         def __init__(self, parent=None):
@@ -1038,23 +1195,107 @@ if QtWidgets is not None:
             self.setWindowTitle("%s %s" % (TOOL_NAME, VERSION))
             self.setObjectName("atkArcTracerOptions")
             self.setWindowFlags(self.windowFlags() & ~QtCore.Qt.WindowContextHelpButtonHint)
-            self.setMinimumWidth(380)
+            self.setStyleSheet(_WINDOW_STYLE)
+            self.setMinimumWidth(340)
             self._loading = False
-            layout = QtWidgets.QVBoxLayout(self)
+            self._building = False
 
-            intro = QtWidgets.QLabel(
-                "Trails show where the selected objects are on every frame, to "
-                "read arcs, spacing and easing. Keys are drawn larger, the "
-                "current frame white; the past and the future take different "
-                "colours.")
-            intro.setWordWrap(True)
-            layout.addWidget(intro)
+            outer = QtWidgets.QVBoxLayout(self)
+            outer.setContentsMargins(0, 0, 0, 0)
+            outer.setSpacing(0)
+            body = QtWidgets.QVBoxLayout()
+            body.setContentsMargins(10, 8, 10, 8)
+            body.setSpacing(5)
+            outer.addLayout(body, 1)
+
+            # Title
+            head = QtWidgets.QHBoxLayout()
+            title = QtWidgets.QLabel(TOOL_NAME)
+            title.setObjectName("Title")
+            title.setToolTip(_INTRO)
+            scope = QtWidgets.QLabel("v%s  \u00b7  motion trails for arcs and spacing" % VERSION)
+            scope.setObjectName("Scope")
+            scope.setToolTip(_INTRO)
+            head.addWidget(title)
+            head.addStretch(1)
+            head.addWidget(scope)
+            body.addLayout(head)
+
+            # Trails
+            self.lbl_count = QtWidgets.QLabel("")
+            self.lbl_count.setObjectName("Count")
+            self._section(body, "TRAILS", self.lbl_count)
+            self.lbl_hidden = QtWidgets.QLabel("All trails are hidden. Show All brings them back.")
+            self.lbl_hidden.setObjectName("HiddenNote")
+            self.lbl_hidden.setVisible(False)
+            body.addWidget(self.lbl_hidden)
+            self.list = QtWidgets.QListWidget()
+            self.list.setSelectionMode(QtWidgets.QAbstractItemView.ExtendedSelection)
+            self.list.setIconSize(QtCore.QSize(14, 14))
+            self.list.setMinimumHeight(110)
+            self.list.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
+            self.list.setTextElideMode(QtCore.Qt.ElideRight)
+            self.list.setWordWrap(True)
+            self.list.setToolTip("Tick to show a trail, untick to hide it. "
+                                 "Click or Shift / Ctrl+click to pick trails for Delete "
+                                 "Selected; double-click to select the object in the scene.")
+            self.list.itemChanged.connect(self._on_item_changed)
+            self.list.itemDoubleClicked.connect(self._on_item_double_clicked)
+            self.list.itemSelectionChanged.connect(self._update_buttons)
+            body.addWidget(self.list, 1)
+
+            grid = QtWidgets.QGridLayout()
+            grid.setSpacing(4)
+            self.btn_show_all = self._button("Show All", self._show_all,
+                                             "Show every trail, including any unticked ones.")
+            self.btn_hide_all = self._button("Hide All", self._hide_all,
+                                             "Hide every trail at once, keeping them "
+                                             "(same as the toolbar's Hide / Show).")
+            self.btn_select = self._button("Select Objects", self._select_objects,
+                                           "Select the objects of the picked trails "
+                                           "(all trails when none are picked).")
+            self.btn_delete = self._button("Delete Selected", self._delete_selected,
+                                           "Delete the trails picked in the list; with none "
+                                           "picked, the trails of the objects selected in the scene.")
+            self.btn_delete_all = self._button("Delete All", self._delete_all,
+                                               "Delete every trail.")
+            self.btn_delete.setObjectName("Danger")
+            self.btn_delete_all.setObjectName("Danger")
+            grid.addWidget(self.btn_show_all, 0, 0)
+            grid.addWidget(self.btn_hide_all, 0, 1)
+            grid.addWidget(self.btn_select, 0, 2)
+            grid.addWidget(self.btn_delete, 1, 0, 1, 2)
+            grid.addWidget(self.btn_delete_all, 1, 2)
+            body.addLayout(grid)
+
+            # Create
+            self._section(body, "CREATE")
+            grid = QtWidgets.QGridLayout()
+            grid.setSpacing(4)
+            specs = (
+                ("Trail Selected", lambda: self._run(lambda: create()),
+                 "Add a world-space trail to each selected object."),
+                ("Camera Space", lambda: self._run(camera_space),
+                 "Trail the selected objects as seen through the current camera, "
+                 "so camera moves do not bend the arc."),
+                ("Tracking", lambda: self._run(lambda: tracking()),
+                 "Trail the selected object relative to a tracker on the tracker axis "
+                 "(set under Style)."),
+                ("Offset", lambda: self._run(offset),
+                 "Free the selected trail to drag it beside the object with the Move tool; "
+                 "click again to snap it back."),
+            )
+            for n, (label, fn, tip) in enumerate(specs):
+                grid.addWidget(self._button(label, fn, tip), n // 2, n % 2)
+            body.addLayout(grid)
 
             # Range
-            range_box = QtWidgets.QGroupBox("Range")
-            grid = QtWidgets.QGridLayout(range_box)
+            self._section(body, "RANGE")
+            grid = QtWidgets.QGridLayout()
+            grid.setHorizontalSpacing(6)
+            grid.setVerticalSpacing(3)
             self.rb_playback = QtWidgets.QRadioButton("Playback range")
-            self.rb_around = QtWidgets.QRadioButton("Around the current frame, +/-")
+            self.rb_around = QtWidgets.QRadioButton("Around current frame  \u00b1")
             self.rb_custom = QtWidgets.QRadioButton("Custom")
             self.sp_around = QtWidgets.QSpinBox()
             self.sp_around.setRange(core.AROUND_MIN, core.AROUND_MAX)
@@ -1063,23 +1304,30 @@ if QtWidgets is not None:
             for sp in (self.sp_start, self.sp_end):
                 sp.setRange(-100000, 100000)
                 sp.setDecimals(1)
+            self.sp_start.setToolTip("First frame")
+            self.sp_end.setToolTip("Last frame")
             self.sp_step = QtWidgets.QDoubleSpinBox()
             self.sp_step.setRange(core.STEP_MIN, core.STEP_MAX)
             self.sp_step.setSingleStep(0.25)
+            self.sp_step.setSuffix("  fr")
+            self.sp_step.setToolTip("Sample the trail every this many frames "
+                                    "(below 1 shows sub-frame motion).")
             grid.addWidget(self.rb_playback, 0, 0, 1, 3)
-            grid.addWidget(self.rb_around, 1, 0, 1, 2)
-            grid.addWidget(self.sp_around, 1, 2)
+            grid.addWidget(self.rb_around, 1, 0)
+            grid.addWidget(self.sp_around, 1, 1, 1, 2)
             grid.addWidget(self.rb_custom, 2, 0)
             grid.addWidget(self.sp_start, 2, 1)
             grid.addWidget(self.sp_end, 2, 2)
-            grid.addWidget(QtWidgets.QLabel("Sample every"), 3, 0)
-            grid.addWidget(self.sp_step, 3, 1)
-            grid.addWidget(QtWidgets.QLabel("frames"), 3, 2)
-            layout.addWidget(range_box)
+            grid.addWidget(self._row_label("Sample every"), 3, 0)
+            grid.addWidget(self.sp_step, 3, 1, 1, 2)
+            grid.setColumnStretch(0, 1)
+            body.addLayout(grid)
 
             # Style
-            style_box = QtWidgets.QGroupBox("Style")
-            form = QtWidgets.QFormLayout(style_box)
+            self._section(body, "STYLE")
+            grid = QtWidgets.QGridLayout()
+            grid.setHorizontalSpacing(6)
+            grid.setVerticalSpacing(3)
             self.cb_style = QtWidgets.QComboBox()
             for key, label, _flags in core.STYLES:
                 self.cb_style.addItem(label, key)
@@ -1087,45 +1335,60 @@ if QtWidgets is not None:
             self.sp_width.setRange(0.5, 12.0)
             self.sp_size = QtWidgets.QDoubleSpinBox()
             self.sp_size.setRange(1.0, 30.0)
-            self.ck_top = QtWidgets.QCheckBox("Draw on top of the geometry")
-            self.ck_numbers = QtWidgets.QCheckBox("Frame number on every frame")
+            self.ck_top = QtWidgets.QCheckBox("Draw on top")
+            self.ck_top.setToolTip("Draw the trails over the geometry instead of behind it.")
+            self.ck_numbers = QtWidgets.QCheckBox("Frame numbers")
+            self.ck_numbers.setToolTip("Write the frame number on every frame of the trail.")
             self.cb_axis = QtWidgets.QComboBox()
             for axis in ("x", "y", "z", "-x", "-y", "-z"):
                 self.cb_axis.addItem(axis.upper(), axis)
-            form.addRow("Look", self.cb_style)
-            form.addRow("Line width", self.sp_width)
-            form.addRow("Dot size", self.sp_size)
-            form.addRow("", self.ck_top)
-            form.addRow("", self.ck_numbers)
-            form.addRow("Tracker axis", self.cb_axis)
-            layout.addWidget(style_box)
+            self.cb_axis.setToolTip("The axis Tracking trails are measured along.")
+            grid.addWidget(self._row_label("Look"), 0, 0)
+            grid.addWidget(self.cb_style, 0, 1, 1, 3)
+            grid.addWidget(self._row_label("Line width"), 1, 0)
+            grid.addWidget(self.sp_width, 1, 1)
+            grid.addWidget(self._row_label("Dot size"), 1, 2)
+            grid.addWidget(self.sp_size, 1, 3)
+            grid.addWidget(self.ck_top, 2, 0, 1, 2)
+            grid.addWidget(self.ck_numbers, 2, 2, 1, 2)
+            grid.addWidget(self._row_label("Tracker axis"), 3, 0)
+            grid.addWidget(self.cb_axis, 3, 1)
+            grid.setColumnStretch(1, 1)
+            grid.setColumnStretch(3, 1)
+            body.addLayout(grid)
 
-            # Buttons
-            row = QtWidgets.QHBoxLayout()
-            for label, fn in (("Trail Selected", lambda: create()),
-                              ("Hide / Show", toggle_visibility),
-                              ("Camera Space", camera_space),
-                              ("Tracking", lambda: tracking()),
-                              ("Remove All", remove_all_trails)):
-                btn = QtWidgets.QPushButton(label)
-                btn.clicked.connect(fn)
-                row.addWidget(btn)
-            layout.addLayout(row)
-
-            # Shortcuts
-            help_box = QtWidgets.QGroupBox("Toolbar shortcuts")
-            help_grid = QtWidgets.QGridLayout(help_box)
-            for i, (label, keys) in enumerate(HELP_ROWS):
-                help_grid.addWidget(QtWidgets.QLabel(label), i, 0)
-                keys_lbl = QtWidgets.QLabel(keys)
+            # Shortcuts, folded away
+            self.btn_keys = QtWidgets.QToolButton()
+            self.btn_keys.setObjectName("Disclosure")
+            self.btn_keys.setCheckable(True)
+            self.btn_keys.setToolButtonStyle(QtCore.Qt.ToolButtonTextBesideIcon)
+            self.btn_keys.setArrowType(QtCore.Qt.RightArrow)
+            self.btn_keys.setText("TOOLBAR SHORTCUTS")
+            self.btn_keys.toggled.connect(self._toggle_keys)
+            keys_head = QtWidgets.QHBoxLayout()
+            keys_head.setContentsMargins(0, 6, 0, 0)
+            keys_head.addWidget(self.btn_keys)
+            rule = QtWidgets.QFrame()
+            rule.setObjectName("SectionRule")
+            keys_head.addWidget(rule, 1)
+            body.addLayout(keys_head)
+            self.keys_box = QtWidgets.QWidget()
+            keys_grid = QtWidgets.QGridLayout(self.keys_box)
+            keys_grid.setContentsMargins(4, 0, 0, 0)
+            keys_grid.setVerticalSpacing(1)
+            for n, (label, keys) in enumerate(HELP_ROWS):
+                keys_grid.addWidget(QtWidgets.QLabel(label), n, 0)
+                keys_lbl = self._row_label(keys)
                 keys_lbl.setAlignment(QtCore.Qt.AlignRight | QtCore.Qt.AlignVCenter)
-                keys_lbl.setStyleSheet("color:#9aa;")
-                help_grid.addWidget(keys_lbl, i, 1)
-            layout.addWidget(help_box)
-            note = QtWidgets.QLabel("<i>Trails are not saved with the scene and add "
-                                    "nothing to the undo queue.</i>")
-            note.setWordWrap(True)
-            layout.addWidget(note)
+                keys_grid.addWidget(keys_lbl, n, 1)
+            self.keys_box.setVisible(False)
+            body.addWidget(self.keys_box)
+
+            # Status
+            self.status = QtWidgets.QLabel("")
+            self.status.setObjectName("Status")
+            outer.addWidget(self.status)
+            self._set_status("Trails are not saved with the scene and add nothing to undo.")
 
             self.load()
             for rb in (self.rb_playback, self.rb_around, self.rb_custom):
@@ -1138,6 +1401,179 @@ if QtWidgets is not None:
             for ck in (self.ck_top, self.ck_numbers):
                 ck.toggled.connect(self.save)
 
+        # -- pieces -------------------------------------------------------
+        def _section(self, layout, text, right=None):
+            head = QtWidgets.QHBoxLayout()
+            head.setContentsMargins(0, 6, 0, 0)
+            head.setSpacing(6)
+            label = QtWidgets.QLabel(text)
+            label.setObjectName("SectionHeader")
+            rule = QtWidgets.QFrame()
+            rule.setObjectName("SectionRule")
+            rule.setSizePolicy(QtWidgets.QSizePolicy.Expanding, QtWidgets.QSizePolicy.Fixed)
+            head.addWidget(label)
+            head.addWidget(rule, 1)
+            if right is not None:
+                head.addWidget(right)
+            layout.addLayout(head)
+
+        def _row_label(self, text):
+            label = QtWidgets.QLabel(text)
+            label.setObjectName("RowLabel")
+            return label
+
+        def _button(self, label, fn, tip=""):
+            btn = QtWidgets.QPushButton(label)
+            btn.setToolTip(tip)
+            btn.setFocusPolicy(QtCore.Qt.NoFocus)
+            btn.clicked.connect(lambda *_a: fn())
+            return btn
+
+        def _set_status(self, text):
+            self.status.setText(text)
+
+        def _run(self, fn, done=None):
+            try:
+                fn()
+            except Exception as exc:
+                self._set_status("Error: %s" % exc)
+                raise
+            if done:
+                self._set_status(done)
+            QtCore.QTimer.singleShot(0, self._rebuild_list)
+
+        def _toggle_keys(self, on):
+            self.btn_keys.setArrowType(QtCore.Qt.DownArrow if on else QtCore.Qt.RightArrow)
+            self.keys_box.setVisible(on)
+            QtCore.QTimer.singleShot(0, self._fit_height)
+
+        def _fit_height(self):
+            self.adjustSize()
+            self._keep_on_screen()
+
+        def showEvent(self, event):
+            super(_OptionsWindow, self).showEvent(event)
+            QtCore.QTimer.singleShot(0, self._keep_on_screen)
+
+        def _keep_on_screen(self):
+            """Move the window up / left if any of it is off its screen."""
+            try:
+                screen = self.screen() if hasattr(self, "screen") else None
+                area = (screen.availableGeometry() if screen else
+                        QtWidgets.QApplication.desktop().availableGeometry(self))
+            except Exception:
+                return
+            frame = self.frameGeometry()
+            x = min(max(frame.left(), area.left()), area.right() - frame.width())
+            y = min(max(frame.top(), area.top()), area.bottom() - frame.height())
+            if (x, y) != (frame.left(), frame.top()):
+                self.move(self.pos() + QtCore.QPoint(x - frame.left(), y - frame.top()))
+
+        # -- trail list ---------------------------------------------------
+        def _picked(self):
+            return [it.data(QtCore.Qt.UserRole) for it in self.list.selectedItems()
+                    if it.data(QtCore.Qt.UserRole)]
+
+        def _rebuild_list(self):
+            picked = set(self._picked())
+            self._building = True
+            try:
+                self.list.clear()
+                trails = list_trails()
+                for trail in trails:
+                    item = QtWidgets.QListWidgetItem(trail_label(trail))
+                    item.setData(QtCore.Qt.UserRole, trail)
+                    item.setIcon(_swatch(trail))
+                    item.setFlags(QtCore.Qt.ItemIsEnabled | QtCore.Qt.ItemIsSelectable |
+                                  QtCore.Qt.ItemIsUserCheckable)
+                    item.setCheckState(QtCore.Qt.Checked if trail_visible(trail)
+                                       else QtCore.Qt.Unchecked)
+                    target = trail_target(trail)
+                    item.setToolTip("%s\n%s trail" % (target or trail, trail_mode(trail)))
+                    self.list.addItem(item)
+                    if trail in picked:
+                        item.setSelected(True)
+                if not trails:
+                    item = QtWidgets.QListWidgetItem(
+                        "No trails yet. Select objects and click Trail Selected.")
+                    item.setFlags(QtCore.Qt.NoItemFlags)
+                    item.setForeground(QtGui.QBrush(QtGui.QColor("#777777")))
+                    self.list.addItem(item)
+                shown = sum(1 for t in trails if trail_visible(t))
+                self.lbl_count.setText(
+                    "%d trail%s" % (len(trails), "" if len(trails) == 1 else "s")
+                    + ("" if shown == len(trails) else ", %d shown" % shown))
+                self.lbl_hidden.setVisible(bool(trails) and trails_hidden())
+            finally:
+                self._building = False
+            self._update_buttons()
+
+        def _update_buttons(self):
+            has = bool(list_trails())
+            for btn in (self.btn_show_all, self.btn_hide_all, self.btn_select,
+                        self.btn_delete, self.btn_delete_all):
+                btn.setEnabled(has)
+            n = len(self._picked())
+            self.btn_delete.setText("Delete Selected (%d)" % n if n else "Delete Selected")
+
+        def _on_item_changed(self, item):
+            if self._building:
+                return
+            trail = item.data(QtCore.Qt.UserRole)
+            if not trail:
+                return
+            visible = item.checkState() == QtCore.Qt.Checked
+            # ticking one of several picked rows ticks them all
+            trails = [trail]
+            if item.isSelected():
+                trails = self._picked()
+            for t in trails:
+                set_trail_visible(t, visible)
+            if visible and trails_hidden():
+                set_trails_visible(True)
+            QtCore.QTimer.singleShot(0, self._rebuild_list)   # not inside the signal
+            self._set_status("%s %d trail%s." % ("Showing" if visible else "Hid",
+                                                len(trails), "" if len(trails) == 1 else "s"))
+
+        def _on_item_double_clicked(self, item):
+            trail = item.data(QtCore.Qt.UserRole)
+            target = trail_target(trail) if trail else None
+            if target and cmds.objExists(target):
+                cmds.select(target, replace=True)
+                self._set_status("Selected %s." % _short(target))
+
+        def _select_objects(self):
+            trails = self._picked() or list_trails()
+            targets = [t for t in (trail_target(tr) for tr in trails) if t and cmds.objExists(t)]
+            if targets:
+                cmds.select(targets, replace=True)
+                self._set_status("Selected %d object%s." % (len(targets),
+                                                            "" if len(targets) == 1 else "s"))
+
+        def _show_all(self):
+            show_all_trails()
+            self._rebuild_list()
+            self._set_status("All trails shown.")
+
+        def _hide_all(self):
+            set_trails_visible(False)
+            self._rebuild_list()
+            self._set_status("All trails hidden. Show All brings them back.")
+
+        def _delete_selected(self):
+            trails = self._picked() or _selected_trails()
+            if not trails:
+                self._set_status("Pick trails in the list (or select their objects) first.")
+                return
+            n = delete_trails(trails)
+            self._set_status("Deleted %d trail%s." % (n, "" if n == 1 else "s"))
+
+        def _delete_all(self):
+            n = len(list_trails())
+            remove_all_trails()
+            self._set_status("Deleted %d trail%s." % (n, "" if n == 1 else "s"))
+
+        # -- settings -----------------------------------------------------
         def load(self):
             self._loading = True
             try:
@@ -1156,6 +1592,7 @@ if QtWidgets is not None:
                 self.cb_axis.setCurrentIndex(max(0, self.cb_axis.findData(s["tracking_axis"])))
             finally:
                 self._loading = False
+            self._rebuild_list()
 
         def save(self, *args):
             if self._loading:

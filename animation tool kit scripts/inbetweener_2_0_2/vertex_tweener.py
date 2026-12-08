@@ -2276,7 +2276,7 @@ class VertexTweenerUI(QtWidgets.QDialog):
         
         self.setWindowTitle("Inbetweener v2.2.3")
         self.setWindowFlags(self.windowFlags() | QtCore.Qt.Tool)
-        self.setMinimumWidth(420)
+        self.setMinimumWidth(380)
 
         # One SliderSession per slider type, created on press and consumed
         # on release. All press/drag/release behavior lives in SliderSession.
@@ -2326,48 +2326,53 @@ class VertexTweenerUI(QtWidgets.QDialog):
         self._update_be_tick_labels()
         self._update_pp_tick_labels()
 
-    def _make_group_box(self, title, color="#5285A6", popout_type=None):
-        """Create a styled group frame with a colored header bar.
+    def _make_group_box(self, title, color="#5285A6", popout_type=None,
+                        tip=None, header_widgets=()):
+        """A flat section: an accent-coloured title with a thin rule, any
+        *header_widgets* and a pop-out button on the same row, then the
+        slider. *tip* (what the slider does) shows on hover.
 
         When *popout_type* is given (e.g. 'LT', 'BN'), a small pop-out button
         is added to the header row so the user can spawn a stand-alone mini
         window containing just that slider.
         """
         frame = QtWidgets.QFrame()
-        frame.setFrameShape(QtWidgets.QFrame.StyledPanel)
+        frame.setObjectName("TweenSection")
         frame.setStyleSheet(
-            "QFrame {{ background: #3a3a3a; border: 1px solid #555; border-radius: 4px; }}"
+            "QFrame#TweenSection { background: #2d2d2d; border: 1px solid #383838;"
+            " border-left: 3px solid %s; border-radius: 3px; }" % color
         )
+        if tip:
+            frame.setToolTip(tip)
         layout = QtWidgets.QVBoxLayout(frame)
-        layout.setContentsMargins(8, 4, 8, 8)
-        layout.setSpacing(4)
+        layout.setContentsMargins(8, 4, 8, 4)
+        layout.setSpacing(1)
 
         header_row = QtWidgets.QHBoxLayout()
         header_row.setContentsMargins(0, 0, 0, 0)
-        header_row.setSpacing(4)
+        header_row.setSpacing(6)
 
         header = QtWidgets.QLabel(title)
         header.setStyleSheet(
-            "QLabel {{ color: {c}; font-weight: bold; font-size: 11px;"
-            " background: transparent; border: none; padding: 2px 0; }}".format(c=color)
+            "QLabel {{ color: {c}; font-weight: bold; font-size: 10px;"
+            " letter-spacing: 1px; background: transparent; border: none; }}".format(c=color)
         )
+        if tip:
+            header.setToolTip(tip)
         header_row.addWidget(header)
         header_row.addStretch()
+        for widget in header_widgets:
+            header_row.addWidget(widget)
 
         if popout_type is not None:
             popout_btn = QtWidgets.QToolButton()
             # Unicode "north-east arrow" makes a compact, universally-available icon.
             popout_btn.setText("\u2197")
+            popout_btn.setObjectName("PopOut")
             popout_btn.setToolTip(
                 "Pop out this slider into a small stand-alone window"
             )
-            popout_btn.setStyleSheet(
-                "QToolButton { background: #4a4a4a; color: #ddd; border: 1px solid #666;"
-                " border-radius: 3px; padding: 0 6px; font-size: 12px; font-weight: bold; }"
-                "QToolButton:hover { background: #5a5a5a; border-color: #888; }"
-                "QToolButton:pressed { background: #333; }"
-            )
-            popout_btn.setFixedHeight(20)
+            popout_btn.setFixedSize(20, 18)
             popout_btn.clicked.connect(lambda _=False, t=popout_type: self._open_popout(t))
             header_row.addWidget(popout_btn)
 
@@ -2385,25 +2390,37 @@ class VertexTweenerUI(QtWidgets.QDialog):
         return lbl
 
     def create_widgets(self):
-        # ---- Global stylesheet for modern Maya 2026 look ----
+        # ---- Global stylesheet: dark, flat, compact (matches Tangent Tools) ----
         self.setStyleSheet("""
-            QDialog {
-                background: #3c3c3c;
-            }
+            QDialog { background: #262626; }
+            QWidget { color: #d8d8d8; font-family: "Segoe UI", Arial, sans-serif; }
+            QMenuBar { background: #262626; color: #bbbbbb; }
+            QMenuBar::item:selected { background: #3a3a3a; }
             QPushButton {
-                background: #4a4a4a; color: #ddd; border: 1px solid #666;
-                border-radius: 3px; padding: 4px 8px; font-size: 11px;
+                background: #333333; color: #e6e6e6; border: 1px solid #424242;
+                border-radius: 3px; padding: 2px 6px; font-size: 11px;
             }
-            QPushButton:hover { background: #5a5a5a; border-color: #888; }
-            QPushButton:pressed { background: #333; }
-            QCheckBox { color: #ccc; font-size: 11px; spacing: 4px; }
-            QCheckBox::indicator { width: 14px; height: 14px; }
+            QPushButton:hover { background: #3d3d3d; border-color: #e8b85a; }
+            QPushButton:pressed { background: #2a2a2a; }
+            QCheckBox { color: #bbbbbb; font-size: 10px; spacing: 4px; background: transparent; }
+            QCheckBox::indicator {
+                width: 11px; height: 11px; border: 1px solid #6a6a6a;
+                border-radius: 2px; background: #1f1f1f;
+            }
+            QCheckBox::indicator:hover { border-color: #e8b85a; }
+            QCheckBox::indicator:checked { background: #6BB5FF; border-color: #6BB5FF; }
             QToolButton {
-                background: #4a4a4a; color: #ccc; border: 1px solid #555;
-                border-radius: 3px; padding: 5px 10px; font-size: 11px;
+                background: #2d2d2d; color: #cccccc; border: 1px solid #383838;
+                border-radius: 3px; padding: 3px 8px; font-size: 11px; font-weight: bold;
             }
-            QToolButton:hover { background: #555; }
-            QToolButton:checked { background: #505050; border-color: #777; }
+            QToolButton:hover { background: #353535; }
+            QToolButton:checked { background: #303030; border-color: #4a4a4a; }
+            QToolButton#PopOut {
+                background: #3a3a3a; color: #dddddd; border: 1px solid #4a4a4a;
+                padding: 0; font-size: 11px;
+            }
+            QToolButton#PopOut:hover { border-color: #e8b85a; }
+            QToolTip { background: #1b1b1b; color: #f0f0f0; border: 1px solid #555555; padding: 4px; }
         """)
 
         self.menu_bar = QtWidgets.QMenuBar()
@@ -2413,15 +2430,15 @@ class VertexTweenerUI(QtWidgets.QDialog):
         # ---- Value readout ----
         self.value_label = QtWidgets.QLabel("Local 50%")
         font = QtGui.QFont()
-        font.setPointSize(16)
+        font.setPointSize(12)
         font.setBold(True)
         self.value_label.setFont(font)
         self.value_label.setAlignment(QtCore.Qt.AlignCenter)
-        self.value_label.setStyleSheet("color: #E0E0E0; padding: 2px;")
+        self.value_label.setStyleSheet("color: #f2f2f2; padding: 0px;")
 
         # ---- LOCAL TWEENER ----
         self.slider = VertexTickedSlider(QtCore.Qt.Horizontal, is_tw=True, is_world=False, label_text="LT")
-        self.slider.setMinimumHeight(45)
+        self.slider.setMinimumHeight(32)
         self.slider.setTracking(True)
 
         self.fraction_labels_top_layout = QtWidgets.QHBoxLayout()
@@ -2441,8 +2458,8 @@ class VertexTweenerUI(QtWidgets.QDialog):
 
         # ---- WORLD TWEENER ----
         self.world_slider = VertexTickedSlider(QtCore.Qt.Horizontal, is_tw=True, is_world=True, label_text="WT")
-        self.world_slider.setMinimumHeight(45)
-        self.world_slider.setMinimumWidth(350)
+        self.world_slider.setMinimumHeight(32)
+        self.world_slider.setMinimumWidth(300)
         self.world_slider.setTracking(True)
         self.world_tick_labels_layout = QtWidgets.QHBoxLayout()
 
@@ -2462,32 +2479,32 @@ class VertexTweenerUI(QtWidgets.QDialog):
         self.bn_slider = VertexTickedSlider(QtCore.Qt.Horizontal, is_tw=False, is_world=False, label_text="BN")
         self.bn_slider.setRange(0, 100)
         self.bn_slider.setValue(50)
-        self.bn_slider.setMinimumHeight(45)
-        self.bn_slider.setMinimumWidth(350)
+        self.bn_slider.setMinimumHeight(32)
+        self.bn_slider.setMinimumWidth(300)
         self.bn_tick_labels_layout = QtWidgets.QHBoxLayout()
 
         # ---- BD SLIDER ----
         self.bd_slider = VertexTickedSlider(QtCore.Qt.Horizontal, is_tw=False, is_world=False, label_text="BD")
         self.bd_slider.setRange(0, 100)
         self.bd_slider.setValue(0)
-        self.bd_slider.setMinimumHeight(45)
-        self.bd_slider.setMinimumWidth(350)
+        self.bd_slider.setMinimumHeight(32)
+        self.bd_slider.setMinimumWidth(300)
         self.bd_tick_labels_layout = QtWidgets.QHBoxLayout()
 
         # ---- BE SLIDER ----
         self.be_slider = VertexTickedSlider(QtCore.Qt.Horizontal, is_tw=False, is_world=False, label_text="BE")
         self.be_slider.setRange(0, 100)
         self.be_slider.setValue(50)
-        self.be_slider.setMinimumHeight(45)
-        self.be_slider.setMinimumWidth(350)
+        self.be_slider.setMinimumHeight(32)
+        self.be_slider.setMinimumWidth(300)
         self.be_tick_labels_layout = QtWidgets.QHBoxLayout()
 
         # ---- PP SLIDER ----
         self.pp_slider = VertexTickedSlider(QtCore.Qt.Horizontal, is_tw=False, is_world=False, label_text="PP")
         self.pp_slider.setRange(0, 100)
         self.pp_slider.setValue(50)
-        self.pp_slider.setMinimumHeight(45)
-        self.pp_slider.setMinimumWidth(350)
+        self.pp_slider.setMinimumHeight(32)
+        self.pp_slider.setMinimumWidth(300)
         self.pp_tick_labels_layout = QtWidgets.QHBoxLayout()
 
         # ---- Scan Defaults button ----
@@ -2506,16 +2523,16 @@ class VertexTweenerUI(QtWidgets.QDialog):
         # ---- Status bar ----
         self.status_label = QtWidgets.QLabel("Select objects or Graph Editor keys to begin")
         self.status_label.setStyleSheet(
-            "color: #999; font-size: 10px; padding: 3px 6px;"
-            " background: #333; border: 1px solid #444; border-radius: 3px;"
+            "color: #a8a8a8; font-size: 10px; padding: 3px 6px;"
+            " background: #1f1f1f; border: none; border-top: 1px solid #333333;"
         )
         self.status_label.setAlignment(QtCore.Qt.AlignCenter)
 
     def create_layout(self):
         main = QtWidgets.QVBoxLayout(self)
         main.setMenuBar(self.menu_bar)
-        main.setContentsMargins(8, 8, 8, 8)
-        main.setSpacing(6)
+        main.setContentsMargins(8, 4, 8, 6)
+        main.setSpacing(5)
 
         # ---- Value Readout ----
         main.addWidget(self.value_label)
@@ -2523,115 +2540,98 @@ class VertexTweenerUI(QtWidgets.QDialog):
         # ================================================================
         # LOCAL TWEENER GROUP
         # ================================================================
-        lt_group, lt_layout = self._make_group_box("LOCAL TWEENER", "#6BB5FF", popout_type='LT')
-        lt_layout.addWidget(self._make_descriptor(
-            "Blends selected objects between previous and next keyframes at the current time. "
-            "Works with transforms, joints, and any rig control with keyable attributes."
-        ))
-        self._populate_fraction_labels()
-        lt_layout.addLayout(self.fraction_labels_top_layout)
-        lt_layout.addLayout(self.fraction_labels_bottom_layout)
+        lt_group, lt_layout = self._make_group_box(
+            "LOCAL TWEENER", "#6BB5FF", popout_type='LT',
+            tip="Blends selected objects between the previous and next keys at the "
+                "current time. Works with transforms, joints and any rig control "
+                "with keyable attributes.",
+            header_widgets=[self.overshoot_checkbox])
         lt_layout.addWidget(self.slider)
         lt_layout.addLayout(self.tick_labels_layout)
 
         # Quick preset row
         presets_row = QtWidgets.QHBoxLayout()
-        presets_row.setSpacing(3)
+        presets_row.setSpacing(2)
+        presets_row.setContentsMargins(0, 2, 0, 0)
         for b in [self.btn_0, self.btn_1_8, self.btn_1_4, self.btn_1_3,
                    self.btn_1_2, self.btn_2_3, self.btn_3_4, self.btn_7_8, self.btn_1]:
-            b.setFixedHeight(22)
+            b.setFixedHeight(20)
+            b.setMinimumWidth(30)
+            b.setSizePolicy(QtWidgets.QSizePolicy.Expanding, QtWidgets.QSizePolicy.Fixed)
             presets_row.addWidget(b)
         lt_layout.addLayout(presets_row)
-
-        # Options row inside LT group
-        opts_row = QtWidgets.QHBoxLayout()
-        opts_row.setSpacing(12)
-        opts_row.addWidget(self.overshoot_checkbox)
-        opts_row.addStretch()
-        lt_layout.addLayout(opts_row)
 
         main.addWidget(lt_group)
 
         # ================================================================
         # WORLD TWEENER GROUP
         # ================================================================
-        wt_group, wt_layout = self._make_group_box("WORLD TWEENER", "#FFD700", popout_type='WT')
-        wt_layout.addWidget(self._make_descriptor(
-            "Blends in world space using matrix interpolation with quaternion slerp. "
-            "Ideal for maintaining arcs on parented or space-switched controls. "
-            "Works on ONE controller or object at a time — select a single "
-            "control before dragging."
-        ))
+        wt_group, wt_layout = self._make_group_box(
+            "WORLD TWEENER", "#FFD700", popout_type='WT',
+            tip="Blends in world space (matrix interpolation with quaternion slerp): "
+                "keeps arcs on parented or space-switched controls. Works on ONE "
+                "control at a time: select a single control before dragging.")
         wt_layout.addWidget(self.world_slider)
         wt_layout.addLayout(self.world_tick_labels_layout)
         main.addWidget(wt_group)
 
         # ================================================================
-        # ACCORDION: GRAPH EDITOR TOOLS
+        # ACCORDION: BLENDING TOOLS
         # ================================================================
-        main.addSpacing(4)
         main.addWidget(self.accordion_toggle)
         main.addWidget(self.accordion_container)
 
         self.accordion_layout = QtWidgets.QVBoxLayout(self.accordion_container)
-        self.accordion_layout.setContentsMargins(0, 6, 0, 0)
-        self.accordion_layout.setSpacing(6)
+        self.accordion_layout.setContentsMargins(0, 0, 0, 0)
+        self.accordion_layout.setSpacing(5)
 
         # ---- BN GROUP ----
-        bn_group, bn_layout = self._make_group_box("BLEND TO NEIGHBOR", "#7EC8A0", popout_type='BN')
-        bn_layout.addWidget(self._make_descriptor(
-            "Blends selected controls toward their neighboring keyframe values. "
-            "Drag left for previous neighbor, right for next."
-        ))
+        bn_group, bn_layout = self._make_group_box(
+            "BLEND TO NEIGHBOR", "#7EC8A0", popout_type='BN',
+            tip="Blends selected controls toward their neighbouring key values. "
+                "Drag left for the previous key, right for the next.")
         bn_layout.addWidget(self.bn_slider)
         bn_layout.addLayout(self.bn_tick_labels_layout)
         self.accordion_layout.addWidget(bn_group)
 
         # ---- BD GROUP ----
-        bd_group, bd_layout = self._make_group_box("BLEND TO DEFAULT", "#E8A87C", popout_type='BD')
-        bd_layout.addWidget(self._make_descriptor(
-            "Blends selected controls from their current values toward the rest pose. "
-            "Use 'Scan Default Pose' to capture accurate rest values from your rig."
-        ))
-        bd_layout.addWidget(self.bd_slider)
-        bd_layout.addLayout(self.bd_tick_labels_layout)
-
-        # Scan Defaults row
-        scan_row = QtWidgets.QHBoxLayout()
-        scan_row.addWidget(self.scan_defaults_btn)
         self.scan_defaults_status = QtWidgets.QLabel("")
         self.scan_defaults_status.setStyleSheet(
             "color: #999; font-size: 10px; background: transparent; border: none;"
         )
-        scan_row.addWidget(self.scan_defaults_status)
-        scan_row.addStretch()
-        bd_layout.addLayout(scan_row)
+        self.scan_defaults_btn.setFixedHeight(18)
+        self.scan_defaults_btn.setStyleSheet("QPushButton { font-size: 10px; padding: 0 6px; }")
+        bd_group, bd_layout = self._make_group_box(
+            "BLEND TO DEFAULT", "#E8A87C", popout_type='BD',
+            tip="Blends selected controls from their current values toward the rest "
+                "pose. Use Scan Default Pose to capture exact rest values from your rig.",
+            header_widgets=[self.scan_defaults_status, self.scan_defaults_btn])
+        bd_layout.addWidget(self.bd_slider)
+        bd_layout.addLayout(self.bd_tick_labels_layout)
         self._refresh_scan_defaults_status()
-
         self.accordion_layout.addWidget(bd_group)
 
         # ---- BE GROUP ----
-        be_group, be_layout = self._make_group_box("BLEND TO EASE", "#C49BD6", popout_type='BE')
-        be_layout.addWidget(self._make_descriptor(
-            "Applies cubic easing curves to selected controls at current time. "
-            "Drag left for ease-out (decelerate), right for ease-in (accelerate)."
-        ))
+        be_group, be_layout = self._make_group_box(
+            "BLEND TO EASE", "#C49BD6", popout_type='BE',
+            tip="Applies cubic easing to selected controls at the current time. "
+                "Drag left to ease out (decelerate), right to ease in (accelerate).")
         be_layout.addWidget(self.be_slider)
         be_layout.addLayout(self.be_tick_labels_layout)
         self.accordion_layout.addWidget(be_group)
 
         # ---- PP GROUP ----
-        pp_group, pp_layout = self._make_group_box("PULL / PUSH", "#F07C9A", popout_type='PP')
-        pp_layout.addWidget(self._make_descriptor(
-            "Soften or strengthen the motion: keys move toward (pull) or away from "
-            "(push) the straight line between the keys either side. Fully left "
-            "makes the selected keys linear."
-        ))
+        pp_group, pp_layout = self._make_group_box(
+            "PULL / PUSH", "#F07C9A", popout_type='PP',
+            tip="Soften or strengthen the motion: keys move toward (pull) or away "
+                "from (push) the straight line between the keys either side. Fully "
+                "left makes the selected keys linear.")
         pp_layout.addWidget(self.pp_slider)
         pp_layout.addLayout(self.pp_tick_labels_layout)
         self.accordion_layout.addWidget(pp_group)
 
         # ---- Reset ----
+        self.reset_btn.setFixedHeight(22)
         self.accordion_layout.addWidget(self.reset_btn)
 
         # ================================================================
@@ -3197,6 +3197,25 @@ class VertexTweenerUI(QtWidgets.QDialog):
         if not checked:
             self.collapsed_size = self.sizeHint()
             self.resize(self.collapsed_size)
+        QtCore.QTimer.singleShot(0, self._keep_on_screen)
+
+    def showEvent(self, event):
+        super(VertexTweenerUI, self).showEvent(event)
+        QtCore.QTimer.singleShot(0, self._keep_on_screen)
+
+    def _keep_on_screen(self):
+        """Move the window up / left if any of it is off its screen."""
+        try:
+            screen = self.screen() if hasattr(self, "screen") else None
+            area = (screen.availableGeometry() if screen else
+                    QtWidgets.QApplication.desktop().availableGeometry(self))
+        except Exception:
+            return
+        frame = self.frameGeometry()
+        x = min(max(frame.left(), area.left()), area.right() - frame.width())
+        y = min(max(frame.top(), area.top()), area.bottom() - frame.height())
+        if (x, y) != (frame.left(), frame.top()):
+            self.move(self.pos() + QtCore.QPoint(x - frame.left(), y - frame.top()))
 
     def _update_tick_labels(self, overshoot):
         while self.tick_labels_layout.count():
@@ -3205,7 +3224,7 @@ class VertexTweenerUI(QtWidgets.QDialog):
 
         ticks = [(-50, "-50%"), (0, "0%"), (50, "50%"), (100, "100%"), (150, "150%")] if overshoot else [(0, "0%"), (50, "50%"), (100, "100%")]
         for i, (v, t) in enumerate(ticks):
-            lbl = QtWidgets.QLabel(t); lbl.setStyleSheet("color: #666; font-size: 9px;")
+            lbl = QtWidgets.QLabel(t); lbl.setStyleSheet("color: #777; font-size: 9px; background: transparent; border: none;")
             lbl.setAlignment(QtCore.Qt.AlignLeft if i==0 else QtCore.Qt.AlignRight if i==len(ticks)-1 else QtCore.Qt.AlignCenter)
             self.tick_labels_layout.addWidget(lbl, 1 if i not in [0, len(ticks)-1] else 0)
 
@@ -3217,7 +3236,7 @@ class VertexTweenerUI(QtWidgets.QDialog):
         # World tweener always uses 0-100% range (no overshoot)
         ticks = [(0, "0%"), (50, "50%"), (100, "100%")]
         for i, (v, t) in enumerate(ticks):
-            lbl = QtWidgets.QLabel(t); lbl.setStyleSheet("color: #666; font-size: 9px;")
+            lbl = QtWidgets.QLabel(t); lbl.setStyleSheet("color: #777; font-size: 9px; background: transparent; border: none;")
             lbl.setAlignment(QtCore.Qt.AlignLeft if i==0 else QtCore.Qt.AlignRight if i==len(ticks)-1 else QtCore.Qt.AlignCenter)
             self.world_tick_labels_layout.addWidget(lbl, 1 if i not in [0, len(ticks)-1] else 0)
 
@@ -3227,7 +3246,7 @@ class VertexTweenerUI(QtWidgets.QDialog):
             if item.widget(): item.widget().deleteLater()
         ticks = [(0, "Prev"), (50, "Neutral"), (100, "Next")]
         for i, (v, t) in enumerate(ticks):
-            lbl = QtWidgets.QLabel(t); lbl.setStyleSheet("color: #666; font-size: 9px;")
+            lbl = QtWidgets.QLabel(t); lbl.setStyleSheet("color: #777; font-size: 9px; background: transparent; border: none;")
             lbl.setAlignment(QtCore.Qt.AlignLeft if i == 0 else QtCore.Qt.AlignRight if i == len(ticks) - 1 else QtCore.Qt.AlignCenter)
             self.bn_tick_labels_layout.addWidget(lbl, 1 if i not in [0, len(ticks) - 1] else 0)
 
@@ -3237,7 +3256,7 @@ class VertexTweenerUI(QtWidgets.QDialog):
             if item.widget(): item.widget().deleteLater()
         ticks = [(0, "Original"), (50, "50%"), (100, "Default")]
         for i, (v, t) in enumerate(ticks):
-            lbl = QtWidgets.QLabel(t); lbl.setStyleSheet("color: #666; font-size: 9px;")
+            lbl = QtWidgets.QLabel(t); lbl.setStyleSheet("color: #777; font-size: 9px; background: transparent; border: none;")
             lbl.setAlignment(QtCore.Qt.AlignLeft if i == 0 else QtCore.Qt.AlignRight if i == len(ticks) - 1 else QtCore.Qt.AlignCenter)
             self.bd_tick_labels_layout.addWidget(lbl, 1 if i not in [0, len(ticks) - 1] else 0)
 
@@ -3247,7 +3266,7 @@ class VertexTweenerUI(QtWidgets.QDialog):
             if item.widget(): item.widget().deleteLater()
         ticks = [(0, "Ease Out"), (50, "Neutral"), (100, "Ease In")]
         for i, (v, t) in enumerate(ticks):
-            lbl = QtWidgets.QLabel(t); lbl.setStyleSheet("color: #666; font-size: 9px;")
+            lbl = QtWidgets.QLabel(t); lbl.setStyleSheet("color: #777; font-size: 9px; background: transparent; border: none;")
             lbl.setAlignment(QtCore.Qt.AlignLeft if i == 0 else QtCore.Qt.AlignRight if i == len(ticks) - 1 else QtCore.Qt.AlignCenter)
             self.be_tick_labels_layout.addWidget(lbl, 1 if i not in [0, len(ticks) - 1] else 0)
 
@@ -3257,7 +3276,7 @@ class VertexTweenerUI(QtWidgets.QDialog):
             if item.widget(): item.widget().deleteLater()
         ticks = [(0, "Linear"), (50, "Neutral"), (100, "Push x2")]
         for i, (v, t) in enumerate(ticks):
-            lbl = QtWidgets.QLabel(t); lbl.setStyleSheet("color: #666; font-size: 9px;")
+            lbl = QtWidgets.QLabel(t); lbl.setStyleSheet("color: #777; font-size: 9px; background: transparent; border: none;")
             lbl.setAlignment(QtCore.Qt.AlignLeft if i == 0 else QtCore.Qt.AlignRight if i == len(ticks) - 1 else QtCore.Qt.AlignCenter)
             self.pp_tick_labels_layout.addWidget(lbl, 1 if i not in [0, len(ticks) - 1] else 0)
 

@@ -1,7 +1,9 @@
-# Animation Tool Kit 1.1.37 — Temp Controls grab and release
+# Animation Tool Kit 1.1.37 — Temp Controls grab and release, new tool windows
 
-Three new actions in Temp Controls. This completes the toolbar expansion
-plan's phase 2.
+Three new actions in Temp Controls, which completes the toolbar expansion
+plan's phase 2. Tangent Tools, the Inbetweener and Arc Tracer get
+redesigned windows: Tangent Tools adds Break and Unify, and Arc Tracer adds
+a trail list to show, hide or delete single trails.
 
 ## Temp Controls 1.1.0: Object space, Grab and Release
 
@@ -44,6 +46,25 @@ plan's phase 2.
   back to Maya's default tangent type, so the handles are worked out
   afresh. All three are on the Tangent Tools button's right-click menu too.
 - The window opens fully on screen.
+
+## Inbetweener: compact window
+
+- The Inbetweener window is redesigned to fit on screen with Blending Tools
+  open (about half its old height): flat sections with a coloured edge per
+  slider, descriptions moved to tooltips, Overshoot and Scan Default Pose in
+  their section headers, and the window keeps itself on screen when it
+  grows. The sliders work as before.
+
+## Arc Tracer: trail list
+
+- The Arc Tracer window is redesigned to match the other tools and gets a
+  trail list, like Maya's Motion Trail Editor. Each trail is listed with its
+  colours; tick or untick a trail to show or hide just that one. Pick trails
+  and click Delete Selected, or use Delete All, Show All, Hide All and Select
+  Objects. Double-click a trail to select its object.
+- Create, Range and Style keep every earlier option. The toolbar shortcuts
+  fold away under their own heading.
+- Hidden trails are not updated while hidden, so the scene stays fast.
 
 ## Fixes
 

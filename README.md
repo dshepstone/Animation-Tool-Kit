@@ -4,7 +4,10 @@ Animation Tool Kit (ATK) Toolbar is a dockable Maya toolbar that installs and la
 
 Version **1.1.37** adds, in **Temp Controls**, an **Object** space plus
 **Grab** and **Release** to change a temp control's space mid-shot (a hand
-picking up a prop and putting it down). It keeps everything from 1.1.36:
+picking up a prop and putting it down), redesigned **Tangent Tools** (with
+Break, Unify and Unify to Default), **Inbetweener** and **Arc Tracer**
+windows, and an Arc Tracer trail list to show, hide or delete single
+trails. It keeps everything from 1.1.36:
 Temp Controls, Key Edit, Tumble Around Selection, the Bounce, Flow and Cycle
 Match tangents, Pull / Push, the Reset Tool's All Channels and Whole
 Character, and the collapsible, pinnable toolbar.
