@@ -380,10 +380,30 @@ def break_tangents():
 
 
 def unify_tangents():
-    """Unify the targeted keys' tangents: the out handle lines up with the
-    in handle and the two move together again (Maya's Keys > Unify
-    Tangents). Targets as :func:`resolve_tangent_targets`."""
-    return _edit_targets({"unify": True, "lock": True}, "atkUnifyTangents")
+    """Unify the targeted keys' tangents: the in and out handles move
+    together again, each kept where it was set (nothing on the curve
+    changes until a handle is moved). Targets as
+    :func:`resolve_tangent_targets`."""
+    return _edit_targets({"lock": True}, "atkUnifyTangents")
+
+
+def default_tangent_types():
+    """Maya's default in / out tangent types (Preferences > Animation)."""
+    itt = cmds.keyTangent(query=True, g=True, inTangentType=True)[0]
+    ott = cmds.keyTangent(query=True, g=True, outTangentType=True)[0]
+    if itt == "step":            # not valid on the in side
+        itt = "clamped"
+    return itt, ott
+
+
+def unify_tangents_to_default():
+    """Unify the targeted keys' tangents and put them back to Maya's
+    default tangent type, so the handles are worked out afresh (any
+    angles that were set are dropped). Targets as
+    :func:`resolve_tangent_targets`."""
+    itt, ott = default_tangent_types()
+    return _edit_targets({"lock": True, "inTangentType": itt, "outTangentType": ott},
+                         "atkUnifyTangentsDefault")
 
 
 def _shift_held():

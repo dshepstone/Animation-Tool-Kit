@@ -62,14 +62,16 @@ class RegistryTests(unittest.TestCase):
         src = TOOLS / "tangent_tools" / "src" / "tangent_tools"
         tool = self.by_id["tangent_tools"]
         fns = {a[1] for a in tool["context_actions"] if a}
-        self.assertTrue({"break_tangents", "unify_tangents"} <= fns)
+        self.assertTrue({"break_tangents", "unify_tangents",
+                         "unify_tangents_to_default"} <= fns)
         self.assertFalse(fns - functions(src / "core.py"))
         main = (src / "main.py").read_text(encoding="utf-8")
         ui = (src / "ui.py").read_text(encoding="utf-8")
         for fn in fns:
             self.assertIn(fn, main)        # the toolbar calls them on main
         for fn in ("bounce_tangent", "flow_tangent", "cycle_match_tangent",
-                   "cycle_match_first", "break_tangents", "unify_tangents"):
+                   "cycle_match_first", "break_tangents", "unify_tangents",
+                   "unify_tangents_to_default"):
             self.assertIn("core." + fn, ui)    # and the window has them all
 
     def test_badges_are_known(self):

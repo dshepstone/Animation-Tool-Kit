@@ -165,8 +165,17 @@ def main():
     cmds.keyTangent("ball.tx", edit=True, time=(5, 5), outAngle=-30)
     assert core.unify_tangents() == 2
     a_in, a_out = angles(5)
-    assert lock(5) and lock(10) and abs(a_in - a_out) < 1e-3, ("unify", angles(5))
-    print("PASS: break / unify tangents on selected keys")
+    assert lock(5) and lock(10), "unify: not locked"
+    assert abs(a_in - 40) < 1e-3 and abs(a_out + 30) < 1e-3, ("unify moved handles", angles(5))
+    cmds.undo()
+    assert not lock(5), "unify: one undo did not unlock"
+    assert core.unify_tangents_to_default() == 2
+    a_in, a_out = angles(5)
+    itt, ott = core.default_tangent_types()
+    assert lock(5) and abs(a_in - a_out) < 1e-3, ("unify to default", angles(5))
+    assert cmds.keyTangent("ball.tx", q=True, time=(5, 5), itt=True)[0] == itt
+    assert cmds.keyTangent("ball.tx", q=True, time=(5, 5), ott=True)[0] == ott
+    print("PASS: break / unify (keep handles) / unify to default on selected keys")
 
     print("ALL PASS")
 

@@ -189,6 +189,17 @@ def _curve_icon(kind):
         path.cubicTo(22, 8, 25, 18, 31, 16)
         keys = [(17, 8)]
         handles = [((11, 3), (17, 8)), ((17, 8), (23, 15))]
+    elif kind == "unify_default":
+        path.moveTo(3, 18)
+        path.cubicTo(9, 18, 11, 8, 17, 8)
+        path.cubicTo(23, 8, 25, 18, 31, 18)
+        keys = [(17, 8)]
+        handles = [((10, 8), (24, 8))]
+        p.setPen(QtGui.QPen(QtGui.QColor(ACCENT), 1.2))
+        reset = QtGui.QPainterPath()
+        reset.arcMoveTo(QtCore.QRectF(25, 1, 7, 7), 90)
+        reset.arcTo(QtCore.QRectF(25, 1, 7, 7), 90, 270)
+        p.drawPath(reset)
     elif kind == "unify":
         path.moveTo(3, 18)
         path.cubicTo(9, 18, 11, 8, 17, 8)
@@ -303,8 +314,14 @@ class TangentToolsWindow(QtWidgets.QWidget):
              "Break Tangents: the in and out handles of each key move on their "
              "own. One key or many.", core.break_tangents),
             ("Unify", None, "unify",
-             "Unify Tangents: the out handle lines up with the in handle and "
-             "they move together again. One key or many.", core.unify_tangents),
+             "Unify Tangents: the in and out handles move together again. Each "
+             "handle stays where it was set. One key or many.", core.unify_tangents),
+            ("Unify to Default", None, "unify_default",
+             "Unify Tangents and put them back to Maya's default tangent type: "
+             "the handles are worked out afresh and the angles you set are "
+             "dropped. One key or many.", core.unify_tangents_to_default),
+        ]))
+        root.addLayout(self._tiles([
             ("Weighted", None, "weighted",
              "Weighted: tangent handles can be lengthened. Changes whole curves "
              "(the selected curves, else the selected objects').",

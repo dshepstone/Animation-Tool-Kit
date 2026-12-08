@@ -37,10 +37,12 @@ plan's phase 2.
   line that says how many keys the last click changed.
 - **Bounce** (both sides, In, Out), **Flow** and **Cycle Match** (both
   directions) are now in the window too, not only on the toolbar.
-- **Break** and **Unify** tangents, for one key or many: the highlighted
-  Time Slider range, else the keys selected in the Graph Editor, else the
-  key on the current frame. Also on the Tangent Tools button's right-click
-  menu.
+- **Break**, **Unify** and **Unify to Default** tangents, for one key or
+  many: the highlighted Time Slider range, else the keys selected in the
+  Graph Editor, else the key on the current frame. Unify links the handles
+  again and keeps each where you set it; Unify to Default also puts the key
+  back to Maya's default tangent type, so the handles are worked out
+  afresh. All three are on the Tangent Tools button's right-click menu too.
 - The window opens fully on screen.
 
 ## Fixes

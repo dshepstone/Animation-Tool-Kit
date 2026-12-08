@@ -19,7 +19,7 @@ from . import ui
 # Toolbar right-click actions call these on this module.
 from .core import (bounce_tangent, bounce_in_tangent, bounce_out_tangent,  # noqa: F401
                    flow_tangent, cycle_match_tangent, cycle_match_first,
-                   break_tangents, unify_tangents)
+                   break_tangents, unify_tangents, unify_tangents_to_default)
 
 
 _window = None  # Keep a module-level reference so Qt doesn't GC the panel.

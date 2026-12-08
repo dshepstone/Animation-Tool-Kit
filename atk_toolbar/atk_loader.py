@@ -135,7 +135,8 @@ TOOL_REGISTRY = [
             ("Cycle Match: First Key to Last", "cycle_match_first"),
             None,
             ("Break Tangents",                "break_tangents"),
-            ("Unify Tangents",                "unify_tangents"),
+            ("Unify Tangents (Keep Handles)", "unify_tangents"),
+            ("Unify Tangents to Default",     "unify_tangents_to_default"),
         ],
         "variants": [
             {"id": "auto_legacy", "pinned_default": True, "label": "Auto Spline (Legacy)", "icon_file": "AutoSpline.png",
