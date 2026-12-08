@@ -90,11 +90,22 @@ class RegistryTests(unittest.TestCase):
         self.assertEqual(ids.index("micro_mode"), ids.index("micro_manipulator") + 1)
         wanted = {tool["launch_fn"]} | {a[1] for a in tool["context_actions"] if a} \
             | {v["fn"] for v in tool["variants"]}
-        self.assertEqual([v["id"] for v in tool["variants"]], ["rotate"])
+        self.assertEqual([v["id"] for v in tool["variants"]], ["move", "rotate"])
         self.assertFalse(wanted - functions(MICRO))
         self.assertTrue((TOOLS / "Micro_Mode_1_0_0" / "micro_mode.png").exists())
         self.assertIn("Micro_Mode_1_0_0/micro_mode.py", self.mel)
         self.assertIn("Micro_Mode_1_0_0/micro_mode.png", self.mel)
+
+    def test_micro_drag_hooks_are_python(self):
+        # Contexts edited from Python run their string commands as Python:
+        # a MEL python("...") wrapper raises NameError in Maya.
+        mm = load_tool(MICRO, FakeScene())
+        for kind in ("move", "rotate"):
+            cmd, node_type = mm._hook("pre_drag", kind)
+            self.assertEqual(node_type, "transform")
+            self.assertNotIn('python(', cmd)
+            compile(cmd, "<hook>", "exec")
+            self.assertIn("micro_mode.pre_drag({!r})".format(kind), cmd)
 
     def test_temp_controls_phase2_actions(self):
         tool = self.by_id["temp_controls"]

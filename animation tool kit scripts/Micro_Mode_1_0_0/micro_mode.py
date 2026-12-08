@@ -16,8 +16,12 @@ normal speed.
 How it works: Micro Move / Rotate are copies of Maya's Move and Rotate tool
 contexts. When a drag starts, the translate / rotate values of the selection
 are stored; every step the manipulator makes is then scaled down to the
-speed (``last + (new - last) * speed``). The whole drag is one undo step and
-Auto Key keys the slowed values when the drag ends, as usual.
+speed (``last + (new - last) * speed``). When the mouse is let go Maya
+finishes the move with its own full-speed value, so the slowed value is put
+back then, and keyed again if Auto Key keyed the full-speed one. The values
+in between are not recorded for undo: one Ctrl+Z takes the whole drag back.
+
+Right-click -> Debug Log On / Off prints every drag step to the Script Editor.
 """
 from __future__ import absolute_import, division, print_function
 
@@ -28,12 +32,14 @@ MOVE_CTX = "atkMicroMoveCtx"
 ROTATE_CTX = "atkMicroRotateCtx"
 OPT_SPEED = "atkMicroModeSpeed"          # percent of normal speed
 OPT_PREVIOUS = "atkMicroModePrevious"    # tool to go back to
+OPT_DEBUG = "atkMicroModeDebug"          # 1: print every drag step
 DEFAULT_SPEED = 10.0
 SPEEDS = (1, 5, 10, 25, 50)
 CHANNELS = {"move": ("translateX", "translateY", "translateZ"),
             "rotate": ("rotateX", "rotateY", "rotateZ")}
 
-_drag = {"active": False, "busy": False, "plugs": {}, "callbacks": [], "factor": 0.1}
+_drag = {"active": False, "busy": False, "plugs": {}, "callbacks": [], "factor": 0.1,
+         "debug": False, "warned": False}
 
 
 # ---------------------------------------------------------------------------
@@ -50,18 +56,22 @@ def speed_factor(percent):
 
 
 def new_channel(start):
-    """Tracking state of one channel for one drag."""
-    return {"start": float(start), "written": float(start)}
+    """Tracking state of one channel for one drag: the value at the start of
+    the drag and the last value this tool wrote."""
+    start = float(start)
+    return {"start": start, "written": start}
 
 
 def slow_value(state, raw, factor):
     """The value to write when the manipulator has set a channel to *raw*.
 
     Maya's Move and Rotate manipulators move a channel step by step from its
-    current value, so each step is scaled from the value this tool wrote last:
+    current value (checked in Maya 2027: a value set mid-drag is carried on
+    from), so each step is scaled from the value this tool wrote last:
     ``written + (raw - written) * factor``. Returns None when there is nothing
     to write (the value is the one this tool wrote).
     """
+    raw = float(raw)
     if abs(raw - state["written"]) < 1e-12:
         return None
     state["written"] += (raw - state["written"]) * factor
@@ -124,6 +134,27 @@ def ask_speed():
     return set_speed(value)
 
 
+def _is_debug():
+    try:
+        return bool(cmds.optionVar(exists=OPT_DEBUG) and cmds.optionVar(q=OPT_DEBUG))
+    except Exception:
+        return False
+
+
+def toggle_debug():
+    """Right-click -> Debug Log: print what the manipulator does on each
+    drag step to the Script Editor (to diagnose a drag that isn't slowed)."""
+    on = not _is_debug()
+    cmds.optionVar(iv=(OPT_DEBUG, int(on)))
+    _message("debug log {} (Script Editor)".format("ON" if on else "OFF"))
+    return on
+
+
+def _log(text):
+    if _drag["debug"]:
+        print("{} debug: {}".format(TITLE, text))
+
+
 def _message(text):
     try:
         cmds.inViewMessage(amg="<hl>{}</hl>: {}".format(TITLE, text),
@@ -167,20 +198,78 @@ def _on_attribute(msg, plug, _other, _data):
             state = _drag["plugs"].get(name)
             if state is None:
                 continue
-            value = slow_value(state, p.asDouble(), _drag["factor"])
+            raw = p.asDouble()
+            value = slow_value(state, raw, _drag["factor"])
+            _log("{} raw {:.5f} -> {}".format(
+                state["path"], raw, "echo" if value is None else "{:.5f}".format(value)))
             if value is None:
                 continue
-            _open_chunk()
-            if p.attribute().apiType() == om.MFn.kDoubleAngleAttribute:
-                value = om.MAngle(value, om.MAngle.kRadians).asUnits(om.MAngle.uiUnit())
-            elif p.attribute().apiType() == om.MFn.kDoubleLinearAttribute:
-                value = om.MDistance(value, om.MDistance.internalUnit()).asUnits(
-                    om.MDistance.uiUnit())
-            cmds.setAttr(state["path"], value)
-    except Exception:
-        pass
+            _set_unrecorded(state["path"], _ui_value(p, value))
+    except Exception as exc:
+        _log("callback error: {!r}".format(exc))
+        if not _drag["warned"]:
+            _drag["warned"] = True
+            try:
+                cmds.warning("{}: could not slow this drag ({}).".format(TITLE, exc))
+            except Exception:
+                pass
     finally:
         _drag["busy"] = False
+
+
+def _ui_value(plug, value):
+    """Internal value (cm, radians) of *plug* in the units setAttr takes."""
+    om = _om()
+    kind = plug.attribute().apiType()
+    if kind == om.MFn.kDoubleAngleAttribute:
+        return om.MAngle(value, om.MAngle.kRadians).asUnits(om.MAngle.uiUnit())
+    if kind == om.MFn.kDoubleLinearAttribute:
+        return om.MDistance(value, om.MDistance.internalUnit()).asUnits(om.MDistance.uiUnit())
+    return value
+
+
+def _settle():
+    """When the mouse is let go, Maya finishes the move with its own,
+    full-speed value (outside this tool's callback). Put the slowed value
+    back as the drag's one undo step: the channel is first returned to its
+    start without an undo entry, then set to the slowed value with one, so
+    Ctrl+Z goes straight back to where the drag started. Where Auto Key is
+    on and the channel has keys, the slowed value is keyed too."""
+    try:
+        auto_key = bool(cmds.autoKeyframe(query=True, state=True))
+    except Exception:
+        auto_key = False
+    for state in _drag["plugs"].values():
+        plug = state.get("plug")
+        if plug is None:
+            continue
+        try:
+            current = plug.asDouble()
+            if (abs(current - state["written"]) < 1e-9
+                    and abs(state["written"] - state["start"]) < 1e-9):
+                continue
+            _open_chunk()
+            _set_unrecorded(state["path"], _ui_value(plug, state["start"]))
+            cmds.setAttr(state["path"], _ui_value(plug, state["written"]))
+            _log("drag end: {} set to {:.5f} (Maya left {:.5f})".format(
+                state["path"], state["written"], current))
+            if auto_key and cmds.keyframe(state["path"], query=True, keyframeCount=True):
+                cmds.setKeyframe(state["path"])
+        except Exception as exc:
+            _log("settle error on {}: {!r}".format(state["path"], exc))
+
+
+def _set_unrecorded(path, value):
+    """setAttr without an undo entry (the mid-drag values: only the result
+    of the drag is recorded, see _settle)."""
+    was_on = cmds.undoInfo(query=True, state=True)
+    if was_on:
+        cmds.undoInfo(stateWithoutFlush=False)
+    try:
+        cmds.setAttr(path, value)
+    finally:
+        if was_on:
+            cmds.undoInfo(stateWithoutFlush=True)
 
 
 def _open_chunk():
@@ -200,6 +289,13 @@ def _close_chunk():
             pass
 
 
+def _end_value(state):
+    try:
+        return "{:.5f}".format(cmds.getAttr(state["path"]))
+    except Exception:
+        return "?"
+
+
 def _remove_callbacks():
     if _drag["callbacks"]:
         try:
@@ -215,6 +311,8 @@ def pre_drag(kind):
     _close_chunk()
     _drag["plugs"] = {}
     _drag["factor"] = speed_factor(get_speed())
+    _drag["debug"] = _is_debug()
+    _drag["warned"] = False
     om = _om()
     for node in cmds.ls(selection=True, long=True, type="transform") or []:
         tracked = False
@@ -228,6 +326,7 @@ def pre_drag(kind):
                 plug = sel.getPlug(0)
                 state = new_channel(plug.asDouble())
                 state["path"] = name
+                state["plug"] = plug
                 _drag["plugs"][plug.name()] = state
                 tracked = True
             except Exception:
@@ -241,10 +340,22 @@ def pre_drag(kind):
             except Exception:
                 pass
     _drag["active"] = bool(_drag["callbacks"])
+    _log("drag start ({}): speed {:g} %, tracking {}".format(
+        kind, _drag["factor"] * 100, sorted(s["path"] for s in _drag["plugs"].values())
+        or "nothing (no free {} channels selected)".format(kind)))
 
 
 def post_drag(kind=None):
     """Called by the tool when the drag ends."""
+    if _drag["active"]:
+        _drag["busy"] = True
+        try:
+            _settle()
+        finally:
+            _drag["busy"] = False
+        for state in _drag["plugs"].values():
+            _log("drag end: {} {} (start {:.5f})".format(
+                state["path"], _end_value(state), state["start"]))
     _drag["active"] = False
     _remove_callbacks()
     _drag["plugs"] = {}
@@ -256,8 +367,10 @@ def post_drag(kind=None):
 # ---------------------------------------------------------------------------
 
 def _hook(fn, kind):
-    return ('python("import micro_mode; micro_mode.{}(\\"{}\\")")'.format(fn, kind),
-            "transform")
+    # A context edited from Python runs its string commands as Python, so
+    # this must be Python code (a MEL ``python("...")`` wrapper fails there
+    # with "name 'python' is not defined").
+    return ("import micro_mode; micro_mode.{}({!r})".format(fn, kind), "transform")
 
 
 def _copy_setting(cmd, source, target, flag):

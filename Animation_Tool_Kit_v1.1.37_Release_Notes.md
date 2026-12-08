@@ -6,8 +6,8 @@ toolbar expansion plan's phase 2.
 ## New: Micro Move / Micro Rotate
 
 Maya's own Move and Rotate manipulators, slowed down for precise posing.
-Click the button for **Micro Move**; click the arrow in its corner for
-**Micro Rotate**. The normal manipulator appears and works as usual: axis
+Click the button for **Micro Move**. Click the arrow in its corner to show
+two buttons beside it: **Micro Move** (T) and **Micro Rotate** (R). The normal manipulator appears and works as usual: axis
 handles, plane handles, and the world / object / gimbal modes set in Maya's
 Move and Rotate tools. The selection just travels a percentage of what you
 drag: at 10 %, dragging a handle 10 cm moves the control 1 cm, and turning
@@ -18,6 +18,8 @@ the rotate ring 45 degrees turns it 4.5 degrees.
 - Click the button again, press W / E / R, or pick another tool to go back
   to normal speed.
 - Each drag is one undo step, and Auto Key keys the slowed values.
+- Right-click -> **Debug Log On / Off** prints every drag step to the
+  Script Editor, in case a drag isn't slowed.
 - Locked channels are left alone.
 
 The Micro Manipulator window is still there for slider-based nudging.

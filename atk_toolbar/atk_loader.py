@@ -327,7 +327,7 @@ TOOL_REGISTRY = [
         "module":    "micro_mode",
         "launch_fn": "toggle_move",
         "quick_tip": "Click: Micro Move on / off<br>"
-                     "Arrow in the corner: Micro Rotate<br>"
+                     "Arrow in the corner: Micro Move (T) and Micro Rotate (R) buttons<br>"
                      "Right-click: speed (% of normal manipulator speed)",
         "icon_file": "micro_mode.png",
         "icon_key":  "micro",
@@ -344,8 +344,13 @@ TOOL_REGISTRY = [
             ("Speed 25 %", "speed_25"),
             ("Speed 50 %", "speed_50"),
             ("Set Speed...", "ask_speed"),
+            None,
+            ("Debug Log On / Off", "toggle_debug"),
         ],
         "variants": [
+            {"id": "move", "label": "Micro Move", "fn": "toggle_move",
+             "badge": "T", "tip": "Maya's Move manipulator, slowed down "
+                                  "(right-click: speed)."},
             {"id": "rotate", "label": "Micro Rotate", "fn": "toggle_rotate",
              "badge": "R", "tip": "Maya's Rotate manipulator, slowed down "
                                   "(right-click: speed)."},
@@ -964,16 +969,7 @@ def launch_tool_fn(tool_id, fn_name=None, track=True):
         fn_name = tool["launch_fn"]
 
     try:
-        if module_name not in sys.modules:
-            mod = importlib.import_module(module_name)
-        else:
-            mod = sys.modules[module_name]
-
-        fn = mod
-        for attr in fn_name.split("."):
-            fn = getattr(fn, attr, None)
-            if fn is None:
-                break
+        fn = _tool_function(module_name, fn_name)
         if fn is None:
             cmds.warning(
                 "ATK Toolbar: module '{}' has no attribute '{}'.".format(
@@ -1010,6 +1006,40 @@ def launch_tool_fn(tool_id, fn_name=None, track=True):
         cmds.warning("ATK Toolbar: error launching '{}': {}".format(tool_id, exc))
 
 
+def _lookup(mod, fn_name):
+    fn = mod
+    for attr in fn_name.split("."):
+        fn = getattr(fn, attr, None)
+        if fn is None:
+            return None
+    return fn
+
+
+def _tool_function(module_name, fn_name):
+    """Import *module_name* and return its (dotted) function *fn_name*.
+
+    If the module Maya already has loaded lacks the function, it is an older
+    copy from before the scripts were reinstalled: shut it down, import the
+    installed file afresh and look again, instead of failing until Reload
+    Scripts or a Maya restart. Returns None if the function is still missing.
+    """
+    mod = sys.modules.get(module_name)
+    if mod is None:
+        return _lookup(importlib.import_module(module_name), fn_name)
+    fn = _lookup(mod, fn_name)
+    if fn is not None:
+        return fn
+    shutdown = getattr(mod, "shutdown", None)
+    if callable(shutdown):
+        try:
+            shutdown()
+        except Exception:
+            pass
+    del sys.modules[module_name]
+    importlib.invalidate_caches()
+    return _lookup(importlib.import_module(module_name), fn_name)
+
+
 def tool_variants(tool_id):
     tool = _tool_by_id(tool_id)
     return list(tool.get("variants", ())) if tool else []
@@ -1026,10 +1056,10 @@ def launch_variant(tool_id, variant_id, track=True):
         record_usage(tool_id)
     module_name = variant.get("module", tool["module"])
     try:
-        mod = sys.modules.get(module_name) or importlib.import_module(module_name)
-        fn = mod
-        for attr in variant["fn"].split("."):
-            fn = getattr(fn, attr)
+        fn = _tool_function(module_name, variant["fn"])
+        if fn is None:
+            raise AttributeError("module '{}' has no attribute '{}'".format(
+                module_name, variant["fn"]))
         with _watch_launch():
             fn(*variant.get("args", ()))
     except Exception as exc:
