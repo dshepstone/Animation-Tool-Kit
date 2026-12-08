@@ -29,6 +29,20 @@ plan's phase 2.
   including step-by-step Grab and Release with pictures. It is also on the
   button's right-click menu (**Help: How to Grab and Release**).
 
+## Tangent Tools 1.2.0: new window, Break and Unify
+
+- The Tangent Tools window is redesigned: compact sections for Tangent
+  Type, Shaped, Handles, Infinity and Graph Editor, each button with a
+  small picture of what it does, descriptions in the tooltips, and a status
+  line that says how many keys the last click changed.
+- **Bounce** (both sides, In, Out), **Flow** and **Cycle Match** (both
+  directions) are now in the window too, not only on the toolbar.
+- **Break** and **Unify** tangents, for one key or many: the highlighted
+  Time Slider range, else the keys selected in the Graph Editor, else the
+  key on the current frame. Also on the Tangent Tools button's right-click
+  menu.
+- The window opens fully on screen.
+
 ## Fixes
 
 - **Temp Controls, Grab and Release with Keep motion**: grabbing an object

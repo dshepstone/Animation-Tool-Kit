@@ -372,6 +372,20 @@ def flow_tangent():
     return changed
 
 
+def break_tangents():
+    """Break the targeted keys' tangents: the in and out handles move on
+    their own (Maya's Keys > Break Tangents). Targets as
+    :func:`resolve_tangent_targets`, so one key or many."""
+    return _edit_targets({"lock": False}, "atkBreakTangents")
+
+
+def unify_tangents():
+    """Unify the targeted keys' tangents: the out handle lines up with the
+    in handle and the two move together again (Maya's Keys > Unify
+    Tangents). Targets as :func:`resolve_tangent_targets`."""
+    return _edit_targets({"unify": True, "lock": True}, "atkUnifyTangents")
+
+
 def _shift_held():
     try:
         try:

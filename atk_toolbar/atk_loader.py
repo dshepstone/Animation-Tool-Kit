@@ -122,7 +122,7 @@ TOOL_REGISTRY = [
         "icon_file": "curveTool.png",
         "icon_key":  "tween",
         "group":     "timing",
-        "version":   "1.1.0",
+        "version":   "1.2.0",
         "expanded_default": False,
         "context_actions": [
             ("Bounce Tangent (Both Sides)",   "bounce_tangent"),
@@ -133,6 +133,9 @@ TOOL_REGISTRY = [
             None,
             ("Cycle Match: Last Key to First", "cycle_match_tangent"),
             ("Cycle Match: First Key to Last", "cycle_match_first"),
+            None,
+            ("Break Tangents",                "break_tangents"),
+            ("Unify Tangents",                "unify_tangents"),
         ],
         "variants": [
             {"id": "auto_legacy", "pinned_default": True, "label": "Auto Spline (Legacy)", "icon_file": "AutoSpline.png",
