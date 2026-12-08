@@ -1194,7 +1194,8 @@ if QtWidgets is not None:
             super(_OptionsWindow, self).__init__(parent)
             self.setWindowTitle("%s %s" % (TOOL_NAME, VERSION))
             self.setObjectName("atkArcTracerOptions")
-            self.setWindowFlags(self.windowFlags() & ~QtCore.Qt.WindowContextHelpButtonHint)
+            # PySide6: "flags & ~hint" also clears the close button, so set the one flag
+            self.setWindowFlag(QtCore.Qt.WindowContextHelpButtonHint, False)
             self.setStyleSheet(_WINDOW_STYLE)
             self.setMinimumWidth(340)
             self._loading = False

@@ -359,7 +359,7 @@ def show(version=None, release_date=None, notes_path=None, search_dirs=(),
     dlg = QtWidgets.QDialog(parent or _maya_main_window())
     dlg.setObjectName("ATKWhatsNew")
     dlg.setWindowTitle("Animation Tool Kit for Maya")
-    dlg.setWindowFlags(dlg.windowFlags() & ~QtCore.Qt.WindowContextHelpButtonHint)
+    dlg.setWindowFlag(QtCore.Qt.WindowContextHelpButtonHint, False)  # keeps the close button
     dlg.setAttribute(QtCore.Qt.WA_DeleteOnClose, True)
     dlg.setStyleSheet(_STYLE)
     dlg.resize(720, 560)
