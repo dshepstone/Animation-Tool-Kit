@@ -1,28 +1,7 @@
-# Animation Tool Kit 1.1.37 — Micro Move / Rotate, Temp Controls grab and release
+# Animation Tool Kit 1.1.37 — Temp Controls grab and release
 
-One new tool and three new actions in Temp Controls. This completes the
-toolbar expansion plan's phase 2.
-
-## New: Micro Move / Micro Rotate
-
-Maya's own Move and Rotate manipulators, slowed down for precise posing.
-Click the button for **Micro Move**. Click the arrow in its corner to show
-two buttons beside it: **Micro Move** (T) and **Micro Rotate** (R). The normal manipulator appears and works as usual: axis
-handles, plane handles, and the world / object / gimbal modes set in Maya's
-Move and Rotate tools. The selection just travels a percentage of what you
-drag: at 10 %, dragging a handle 10 cm moves the control 1 cm, and turning
-the rotate ring 45 degrees turns it 4.5 degrees.
-
-- **Speed**: right-click the button -> 1, 5, 10 (default), 25 or 50 %, or
-  **Set Speed...** for any percentage. It is remembered between sessions.
-- Click the button again, press W / E / R, or pick another tool to go back
-  to normal speed.
-- Each drag is one undo step, and Auto Key keys the slowed values.
-- Right-click -> **Debug Log On / Off** prints every drag step to the
-  Script Editor, in case a drag isn't slowed.
-- Locked channels are left alone.
-
-The Micro Manipulator window is still there for slider-based nudging.
+Three new actions in Temp Controls. This completes the toolbar expansion
+plan's phase 2.
 
 ## Temp Controls 1.1.0: Object space, Grab and Release
 
@@ -46,7 +25,22 @@ The Micro Manipulator window is still there for slider-based nudging.
 - Each grab or release is one undo step. Bake Down and Cancel work as before
   and remove the space setup with the temp controls.
 
+- **Help**: the Temp Controls window has a **Help** menu with a guide,
+  including step-by-step Grab and Release with pictures. It is also on the
+  button's right-click menu (**Help: How to Grab and Release**).
+
+## Fixes
+
+- **Temp Controls, Grab and Release with Keep motion**: grabbing an object
+  that moves no longer makes the hand drift between keys. The temp control
+  is checked on every frame and keys are added only where they are needed.
+- **Temp Controls, Create**: a temp control now follows its rig control on
+  every frame, also where a parent group moves the control between its own
+  keys (common on IK hand controls) and on mirrored right-side controls.
+  Before, the control could be pulled off its pose between keys.
+- **Reset Tool, All**: the viewport now shows the reset pose straight away
+  on animated controls, without moving the Time Slider.
+
 ## Toolbar
 
-- Micro Move / Rotate sits next to Micro Manipulator in the viewport group.
 - New badges on the Temp Controls buttons for Object Space, Grab and Release.

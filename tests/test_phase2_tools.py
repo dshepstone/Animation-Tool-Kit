@@ -1,5 +1,6 @@
-"""1.1.37 (expansion plan phase 2): Micro Mode and the Temp Controls
-object space, grab and release, the parts that need no Maya.
+"""1.1.37 (expansion plan phase 2): the Temp Controls object space, grab
+and release, the parts that need no Maya. (Micro Move / Rotate was taken
+out of 1.1.37: it did not work well enough.)
 
 Behaviour against real Maya lives in check_phase2_maya.py (mayapy).
 """
@@ -12,7 +13,6 @@ from fake_maya import FakeScene, load_tool
 
 ROOT = Path(__file__).resolve().parents[1]
 TOOLS = ROOT / "animation tool kit scripts"
-MICRO = TOOLS / "Micro_Mode_1_0_0" / "micro_mode.py"
 TEMP = TOOLS / "Temp_Controls_1_0_0" / "temp_controls.py"
 
 
@@ -26,44 +26,6 @@ def registry():
 def functions(path):
     return {n.name for n in ast.parse(path.read_text(encoding="utf-8")).body
             if isinstance(n, ast.FunctionDef)}
-
-
-class MicroMathTests(unittest.TestCase):
-    def setUp(self):
-        self.mm = load_tool(MICRO, FakeScene())
-
-    def test_speed_is_clamped(self):
-        self.assertAlmostEqual(self.mm.speed_factor(10), 0.1)
-        self.assertAlmostEqual(self.mm.speed_factor(500), 1.0)
-        self.assertAlmostEqual(self.mm.speed_factor(0), 0.001)
-        self.assertAlmostEqual(self.mm.speed_factor("bad"), 0.1)
-
-    def drag(self, start, steps, factor):
-        """Play a manipulator drag through slow_value: like Maya's
-        manipulators, each step is added to the channel's current value."""
-        state = self.mm.new_channel(start)
-        value = start
-        for step in steps:
-            out = self.mm.slow_value(state, value + step, factor)
-            if out is not None:
-                value = out
-            # Maya echoes the written value back: nothing more to do.
-            self.assertIsNone(self.mm.slow_value(state, value, factor))
-        return value
-
-    def test_drag_is_slowed_to_the_speed(self):
-        self.assertAlmostEqual(self.drag(3.0, [0.5] * 40, 0.1), 5.0)    # 20 -> 2
-        self.assertAlmostEqual(self.drag(0.0, [9.0] * 5, 0.5), 22.5)
-
-    def test_back_and_forth(self):
-        self.assertAlmostEqual(self.drag(0.0, [1, 1, 1, 1, -1, -1, -1, -1, -1, -1], 0.25), -0.5)
-
-    def test_full_speed_changes_nothing(self):
-        self.assertAlmostEqual(self.drag(1.0, [2, 3, 4], 1.0), 10.0)
-
-    def test_uneven_mouse_steps(self):
-        steps = [0.1, 2.0, -0.3, 5.0, 0.01, -1.2, 3.3]
-        self.assertAlmostEqual(self.drag(-4.0, steps, 0.05), -4.0 + sum(steps) * 0.05)
 
 
 class TempControlsSwitchTests(unittest.TestCase):
@@ -83,29 +45,11 @@ class RegistryTests(unittest.TestCase):
         self.by_id = {t["id"]: t for t in registry()}
         self.mel = (ROOT / "install_atk_toolbar.mel").read_text(encoding="utf-8")
 
-    def test_micro_mode_entry(self):
-        tool = self.by_id["micro_mode"]
-        self.assertEqual(tool["group"], "viewport")
-        ids = [t["id"] for t in registry()]
-        self.assertEqual(ids.index("micro_mode"), ids.index("micro_manipulator") + 1)
-        wanted = {tool["launch_fn"]} | {a[1] for a in tool["context_actions"] if a} \
-            | {v["fn"] for v in tool["variants"]}
-        self.assertEqual([v["id"] for v in tool["variants"]], ["move", "rotate"])
-        self.assertFalse(wanted - functions(MICRO))
-        self.assertTrue((TOOLS / "Micro_Mode_1_0_0" / "micro_mode.png").exists())
-        self.assertIn("Micro_Mode_1_0_0/micro_mode.py", self.mel)
-        self.assertIn("Micro_Mode_1_0_0/micro_mode.png", self.mel)
-
-    def test_micro_drag_hooks_are_python(self):
-        # Contexts edited from Python run their string commands as Python:
-        # a MEL python("...") wrapper raises NameError in Maya.
-        mm = load_tool(MICRO, FakeScene())
-        for kind in ("move", "rotate"):
-            cmd, node_type = mm._hook("pre_drag", kind)
-            self.assertEqual(node_type, "transform")
-            self.assertNotIn('python(', cmd)
-            compile(cmd, "<hook>", "exec")
-            self.assertIn("micro_mode.pre_drag({!r})".format(kind), cmd)
+    def test_micro_mode_is_gone(self):
+        self.assertNotIn("micro_mode", self.by_id)
+        self.assertNotIn("Micro_Mode_1_0_0", self.mel)
+        self.assertFalse((TOOLS / "Micro_Mode_1_0_0").exists())
+        self.assertIn("micro_manipulator", self.by_id)    # the old window stays
 
     def test_temp_controls_phase2_actions(self):
         tool = self.by_id["temp_controls"]
@@ -123,7 +67,41 @@ class RegistryTests(unittest.TestCase):
             for v in tool.get("variants", []):
                 if "badge" in v and len(v["badge"]) > 2:
                     self.assertIn(v["badge"], badges, (tool["id"], v["id"]))
-        self.assertIn('"micro":', src)
+
+
+class TempControlsHelpTests(unittest.TestCase):
+    HELP = TEMP.parent / "atk_temp_controls_help"
+
+    def setUp(self):
+        self.html = (self.HELP / "help.html").read_text(encoding="utf-8")
+
+    def test_pictures_are_there(self):
+        import re
+        pics = re.findall(r'<img src="([^"]+)"', self.html)
+        self.assertGreaterEqual(len(pics), 3)
+        for pic in pics:
+            self.assertTrue((self.HELP / pic).is_file(), pic)
+
+    def test_menu_topics_have_anchors(self):
+        tc = load_tool(TEMP, FakeScene())
+        self.assertIn("grab", [a for _l, a in tc.HELP_TOPICS])
+        for _label, anchor in tc.HELP_TOPICS:
+            self.assertIn('<a name="%s">' % anchor, self.html)
+        self.assertEqual(Path(tc.help_path()), self.HELP / "help.html")
+
+    def test_window_has_a_help_menu(self):
+        src = TEMP.read_text(encoding="utf-8")
+        self.assertIn("menuBar=True", src)
+        self.assertIn('cmds.menu(label="Help"', src)
+
+    def test_installer_copies_the_help(self):
+        mel = (ROOT / "install_atk_toolbar.mel").read_text(encoding="utf-8")
+        self.assertIn('"Temp_Controls_1_0_0/atk_temp_controls_help"', mel)
+        self.assertIn("'atk_temp_controls_help'", mel)
+
+    def test_toolbar_menu_opens_the_grab_help(self):
+        tool = {t["id"]: t for t in registry()}["temp_controls"]
+        self.assertIn("show_grab_help", [a[1] for a in tool["context_actions"] if a])
 
 
 if __name__ == "__main__":

@@ -320,43 +320,6 @@ TOOL_REGISTRY = [
         "version":   "1.0.1",
     },
     {
-        "id":        "micro_mode",
-        "label":     "Micro Move / Rotate",
-        "tooltip":   "Maya's Move and Rotate manipulators, slowed down to a "
-                     "percentage you set, for precise posing",
-        "module":    "micro_mode",
-        "launch_fn": "toggle_move",
-        "quick_tip": "Click: Micro Move on / off<br>"
-                     "Arrow in the corner: Micro Move (T) and Micro Rotate (R) buttons<br>"
-                     "Right-click: speed (% of normal manipulator speed)",
-        "icon_file": "micro_mode.png",
-        "icon_key":  "micro",
-        "group":     "viewport",
-        "version":   "1.0.0",
-        "context_actions": [
-            ("Micro Move",   "micro_move"),
-            ("Micro Rotate", "micro_rotate"),
-            ("Off (Normal Speed)", "turn_off"),
-            None,
-            ("Speed 1 %",  "speed_1"),
-            ("Speed 5 %",  "speed_5"),
-            ("Speed 10 %", "speed_10"),
-            ("Speed 25 %", "speed_25"),
-            ("Speed 50 %", "speed_50"),
-            ("Set Speed...", "ask_speed"),
-            None,
-            ("Debug Log On / Off", "toggle_debug"),
-        ],
-        "variants": [
-            {"id": "move", "label": "Micro Move", "fn": "toggle_move",
-             "badge": "T", "tip": "Maya's Move manipulator, slowed down "
-                                  "(right-click: speed)."},
-            {"id": "rotate", "label": "Micro Rotate", "fn": "toggle_rotate",
-             "badge": "R", "tip": "Maya's Rotate manipulator, slowed down "
-                                  "(right-click: speed)."},
-        ],
-    },
-    {
         "id":        "temp_pivot",
         "label":     "Temp Pivot",
         "tooltip":   "Create temporary non-destructive rotation pivots for animation",
@@ -423,6 +386,8 @@ TOOL_REGISTRY = [
             ("Bake Down",                     "bake_down"),
             ("Cancel (Keep Original Animation)", "cancel"),
             ("Select All Temp Controls",      "select_all"),
+            None,
+            ("Help: How to Grab and Release", "show_grab_help"),
         ],
         "variants": [
             {"id": "relative", "label": "Temp Controls: Relative", "fn": "create_relative",

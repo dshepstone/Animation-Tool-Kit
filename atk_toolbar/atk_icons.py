@@ -472,7 +472,6 @@ def _draw_symbol(painter, icon_key, accent, size):
         "key_edit": _draw_key_edit,
         "tumble":   _draw_tumble,
         "temp_ctrl": _draw_temp_ctrl,
-        "micro":    _draw_micro,
     }
 
     fn = dispatch.get(icon_key, _draw_generic)
@@ -927,26 +926,6 @@ def _draw_temp_ctrl(painter, accent, s, m):
     painter.drawRect(QtCore.QRectF(s * 0.78 - box, s * 0.8 - box, 2 * box, 2 * box))
     painter.drawLine(QtCore.QPointF(c.x() + r * 0.72, c.y() + r * 0.72),
                      QtCore.QPointF(s * 0.78 - box, s * 0.8 - box))
-
-
-def _draw_micro(painter, accent, s, m):
-    """A big four-way arrow shrinking to a small one: slow, precise drags."""
-    def cross(cx, cy, r, color, width):
-        painter.setPen(_pen(color, width))
-        painter.drawLine(QtCore.QPointF(cx - r, cy), QtCore.QPointF(cx + r, cy))
-        painter.drawLine(QtCore.QPointF(cx, cy - r), QtCore.QPointF(cx, cy + r))
-        h = r * 0.35
-        for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
-            tip = QtCore.QPointF(cx + dx * r, cy + dy * r)
-            painter.drawLine(tip, QtCore.QPointF(tip.x() - dx * h + dy * h, tip.y() - dy * h + dx * h))
-            painter.drawLine(tip, QtCore.QPointF(tip.x() - dx * h - dy * h, tip.y() - dy * h - dx * h))
-
-    painter.setBrush(QtCore.Qt.NoBrush)
-    cross(s * 0.40, s * 0.40, s * 0.28, accent.darker(170), s * 0.05)
-    cross(s * 0.68, s * 0.68, s * 0.15, accent, s * 0.06)
-    painter.setPen(QtCore.Qt.NoPen)
-    painter.setBrush(_FG_COLOR)
-    painter.drawEllipse(QtCore.QPointF(s * 0.68, s * 0.68), s * 0.035, s * 0.035)
 
 
 def _draw_library(painter, accent, s, m):

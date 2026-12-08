@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Temp Controls - User Guide</title>
+<style>
+body { background: #272e32; color: #e4e9e7; font-family: 'Segoe UI', sans-serif; font-size: 10pt; margin: 24px; line-height: 1.5; }
+h1 { color: #79d6be; font-size: 24pt; margin-bottom: 4px; }
+h2 { color: #79d6be; font-size: 16pt; margin-top: 28px; }
+h3 { color: #f1cd8a; font-size: 12pt; margin-top: 20px; }
+a { color: #9de0d0; } p, li { margin-bottom: 8px; }
+table { border-collapse: collapse; width: 100%; margin: 12px 0; }
+th, td { border: 1px solid #52615f; padding: 6px 8px; text-align: left; vertical-align: top; }
+th { background: #354c46; } .note { background: #34403d; padding: 12px; }
+.muted { color: #b3bfb9; } .caption { color: #b3bfb9; font-size: 9pt; margin-top: 2px; }
+</style></head><body>
+<h1>Temp Controls</h1><p class="muted">User guide · Animation Tool Kit</p>
+<p>Temporary controls that drive your rig controls, so you can animate them in a
+different space: a hand in world space on an FK arm, a hand that holds a prop,
+a group of controls moved together. When you are done, bake the result back onto
+the rig or cancel and keep the original animation.</p>
+<p><a href="#start">Quick start</a> · <a href="#spaces">Spaces</a> ·
+<a href="#grab">Grab and Release</a> · <a href="#finish">Bake Down and Cancel</a> ·
+<a href="#options">Options</a> · <a href="#tips">Tips</a></p>
+
+<h2><a name="start"></a>Quick start</h2>
+<ol>
+<li>Select one or more rig controls.</li>
+<li>Click a space button, for example <b>World Space</b>. An orange orb appears on each
+control. It follows the control's animation exactly, and the rig control now follows it.</li>
+<li>Animate the orbs: move, rotate and key them like any control.</li>
+<li>Click <b>Bake Down</b> to key the rig controls and remove the orbs.
+<b>Cancel</b> removes them and puts the original animation back.</li>
+</ol>
+<p class="note">The toolbar button does the same in one click: with rig controls selected it
+makes world space temp controls; with only temp controls selected it bakes them down.
+Right-click the button for the other actions. This guide is in the window's <b>Help</b> menu.</p>
+
+<h2><a name="spaces"></a>Spaces</h2>
+<table>
+<tr><th>Button</th><th>What carries the temp control</th><th>Use it for</th></tr>
+<tr><td><b>World Space</b></td><td>Nothing: it lives in world space.</td>
+<td>Planting a hand or foot, world space arcs on an FK chain, re-timing a COG path.</td></tr>
+<tr><td><b>Relative to Last Selected</b></td><td>The last selected object.</td>
+<td>A hand on a prop or a character riding a vehicle for the whole shot.</td></tr>
+<tr><td><b>Group Control</b></td><td>One square group control at the centre.</td>
+<td>Moving, turning or scaling several controls together.</td></tr>
+<tr><td><b>Object Space</b></td><td>The rig control's own axes, fixed at the current frame.</td>
+<td>Sliding a hand along its own forward axis, moving a COG along a slope.</td></tr>
+</table>
+
+<h2><a name="grab"></a>Grab and Release</h2>
+<p><b>Grab</b> changes what carries a temp control part way through the shot: from the
+current frame on, it moves with the object you grab. <b>Release</b> lets go again: from the
+current frame on, it is back in its own space. Use them when a character picks something
+up and puts it down, or leans on a wall for a few frames.</p>
+
+<h3><a name="grab_steps"></a>Grab: step by step</h3>
+<ol>
+<li>Make a temp control for the hand (<b>World Space</b> is the usual choice).</li>
+<li>Go to the frame where the hand takes hold of the object.</li>
+<li>Select the temp control (the orb), then <b>Ctrl</b>/<b>Shift</b>-select the object last.
+The object must be the last selected.</li>
+<li>Click <b>Grab Last Selected</b>.</li>
+</ol>
+<p><img src="grab_1_select.jpg" width="520"></p>
+<p class="caption">Frame 77: the hand's temp control (white orb, selected first) and the pole (selected last).</p>
+<p>From that frame on, the hand goes where the object goes. Animate the object and the hand follows it.</p>
+<p><img src="grab_2_carried.jpg" width="520"></p>
+<p class="caption">Frame 90: the pole is keyed higher and tilted, and the hand rides it.</p>
+
+<h3><a name="release_steps"></a>Release: step by step</h3>
+<ol>
+<li>Go to the frame where the hand lets go.</li>
+<li>Select the temp control and click <b>Release</b>.</li>
+</ol>
+<p>From that frame on, the object no longer carries the hand: you can move the object
+and the hand stays where it is.</p>
+<p><img src="grab_3_released.jpg" width="520"></p>
+<p class="caption">Released at frame 84, then the pole is keyed back down at 90: the hand stays put.</p>
+
+<h3><a name="grab_mode"></a>Grab: Keep motion or Hold pose</h3>
+<table>
+<tr><th>Option</th><th>What happens at the grab</th></tr>
+<tr><td><b>Keep motion</b> (default)</td><td>Nothing moves on any frame. The hand keeps the
+animation it has, now relative to the object, so <i>later</i> changes to the object carry it.
+Release also keeps the motion as it is. Extra keys are added only where they are needed
+to keep it.</td></tr>
+<tr><td><b>Hold pose</b></td><td>The hand's keys after the grab frame are removed, and it
+sticks to the object in the pose it has at the grab frame. Use it when the hand should
+simply hold on.</td></tr>
+</table>
+<p class="note">You can grab and release as often as you like (grab the cup, put it down,
+grab the table). Work from the start of the shot to the end: a grab or release replaces
+any later grab or release of the same control. Every grab or release is one undo step, and <b>Cancel</b> removes all of
+it and puts the original animation back.</p>
+
+<h2><a name="finish"></a>Bake Down and Cancel</h2>
+<p><b>Bake Down</b> keys the rig controls from what the temp controls do and removes the
+setup. Keys outside the range are kept. With temp controls selected only those are baked;
+with nothing selected all of them are.</p>
+<p><b>Cancel (Keep Original Animation)</b> removes the setup and reconnects the rig
+controls' original curves, as if nothing happened.</p>
+<p><b>Select All Temp Controls</b> selects every temp control in the scene.</p>
+
+<h2><a name="options"></a>Options</h2>
+<table>
+<tr><th>Option</th><th>What it does</th></tr>
+<tr><td><b>Keys on: Rig keys</b></td><td>Temp controls are keyed on the rig control's key
+frames, plus any frame needed to follow it exactly (for example where a parent group moves
+it between its own keys). Bake Down keys the same frames.</td></tr>
+<tr><td><b>Keys on: Every frame</b></td><td>A key on every frame, for creating and baking.</td></tr>
+<tr><td><b>Range</b></td><td>Which frames are used: the highlighted range of the Time Slider
+(else the playback range), the playback range, or the whole scene.</td></tr>
+<tr><td><b>Size</b></td><td>How big new temp controls are drawn.</td></tr>
+</table>
+
+<h2><a name="tips"></a>Tips</h2>
+<ul>
+<li>A temp control drives the rig control you made it for. For a hand on an IK/FK arm,
+make it on the control the arm is using: the IK hand control drives nothing while the arm
+is in FK.</li>
+<li>Rig controls with locked or connected channels are only driven on their free channels.</li>
+<li>Mirrored rigs (right-side controls with negative scale) are supported.</li>
+<li>The setup lives in <b>atkTempControls_grp</b>. Nothing in the rig itself is changed until
+you bake.</li>
+</ul>
+</body></html>
