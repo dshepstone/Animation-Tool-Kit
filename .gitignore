@@ -3,3 +3,7 @@
 __pycache__/
 *.pyc
 /work/
+
+# Labelled test builds handed out for testing (package_atk_release.py --label)
+dist/AnimationToolKit_v*_test*.zip
+dist/AnimationToolKit_v*_test*.zip.sha256
