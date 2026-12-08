@@ -512,6 +512,23 @@ global proc atk__install()
     else
         warning("ATK Installer: Overlap package not found (skipped): " + $overlapSrc);
 
+    // Temp Controls help: an HTML guide with pictures, next to temp_controls.py.
+    string $tcHelpSrc = $toolsBase + "Temp_Controls_1_0_0/atk_temp_controls_help";
+    if (`filetest -d $tcHelpSrc`)
+    {
+        string $copyTcHelpPy = "";
+        $copyTcHelpPy += "import os, shutil\n";
+        $copyTcHelpPy += "src = r\"" + $tcHelpSrc + "\"\n";
+        $copyTcHelpPy += "dst = os.path.join(r\"" + $scriptsDir + "\", 'atk_temp_controls_help')\n";
+        $copyTcHelpPy += "if os.path.exists(dst):\n";
+        $copyTcHelpPy += "    shutil.rmtree(dst)\n";
+        $copyTcHelpPy += "shutil.copytree(src, dst)\n";
+        $copyTcHelpPy += "print('  Copied: atk_temp_controls_help')\n";
+        python($copyTcHelpPy);
+    }
+    else
+        warning("ATK Installer: Temp Controls help not found (skipped): " + $tcHelpSrc);
+
     // Animation Tweaker ships as an isolated ATK package, including offline
     // HTML help and its icon. It does not require a standalone install.
     string $tweakerSrc = $toolsBase + "Animation_Tweaker/atk_tweaker";

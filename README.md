@@ -2,16 +2,16 @@
 
 Animation Tool Kit (ATK) Toolbar is a dockable Maya toolbar that installs and launches a curated set of animation, rigging, viewport, and pipeline tools.
 
-Version **1.1.36** adds **Temp Controls** (animate rig controls in world,
-relative or group space, then bake down), **Key Edit** (copy, cut, paste, paste relative and
-delete keys, clear animation), **Tumble Around Selection**, three new
-tangents in Tangent Tools (**Bounce**, **Flow**, **Cycle Match**), a
-**Pull / Push** slider in the Inbetweener, and **Reset All Channels** and
-**Reset Whole Character** in the Reset Tool. Every tool starts collapsed
-(the basic tangents stay on the bar); pin the action buttons you use most so they stay on the bar. Right-click
-any tool to hide it, or the settings button -> **Tools** to tick tools and
-their buttons on and off. It keeps everything from 1.1.35.
-See [release notes](Animation_Tool_Kit_v1.1.36_Release_Notes.md).
+Version **1.1.37** adds, in **Temp Controls**, an **Object** space plus
+**Grab** and **Release** to change a temp control's space mid-shot (a hand
+picking up a prop and putting it down), redesigned **Tangent Tools** (with
+Break, Unify and Unify to Default), **Inbetweener** and **Arc Tracer**
+windows, and an Arc Tracer trail list to show, hide or delete single
+trails. It keeps everything from 1.1.36:
+Temp Controls, Key Edit, Tumble Around Selection, the Bounce, Flow and Cycle
+Match tangents, Pull / Push, the Reset Tool's All Channels and Whole
+Character, and the collapsible, pinnable toolbar.
+See [release notes](Animation_Tool_Kit_v1.1.37_Release_Notes.md).
 
 For an existing video, use **Output → Destination → Force overwrite existing
 output**, or choose a different filename. Failed encoding preserves the old video.

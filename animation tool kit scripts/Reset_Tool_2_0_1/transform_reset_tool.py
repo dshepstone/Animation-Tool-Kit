@@ -269,6 +269,10 @@ def _reset_nodes_to_defaults(nodes, chunk="ATKResetToDefaults"):
                         continue
                     if animated:
                         cmds.setKeyframe(full_attr, value=value)
+                        # setKeyframe -value writes the key but leaves the
+                        # channel showing its old value until the time
+                        # changes: set it too so the pose updates now.
+                        cmds.setAttr(full_attr, value)
                     else:
                         cmds.setAttr(full_attr, value)
                     touched = True

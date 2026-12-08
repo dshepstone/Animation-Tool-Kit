@@ -115,7 +115,7 @@ class RegistryTests(unittest.TestCase):
         tool = {t["id"]: t for t in registry()}["temp_controls"]
         self.assertEqual(tool["group"], "viewport")
         self.assertEqual([v["id"] for v in tool["variants"]],
-                         ["relative", "group", "bake", "cancel", "select"])
+                         ["relative", "group", "object", "grab", "release", "bake", "cancel", "select"])
         src = TOOLS / "Temp_Controls_1_0_0" / "temp_controls.py"
         defined = {n.name for n in ast.parse(src.read_text(encoding="utf-8")).body
                    if isinstance(n, ast.FunctionDef)}

@@ -290,6 +290,23 @@ def draw_badge(painter, badge, accent, size):
         tip = QtCore.QPointF(c.x() - k * 0.55, c.y() - k * 0.45)
         painter.drawLine(tip, QtCore.QPointF(tip.x() + k * 0.5, tip.y() - k * 0.4))
         painter.drawLine(tip, QtCore.QPointF(tip.x() + k * 0.5, tip.y() + k * 0.4))
+    elif badge == "object":       # axis tripod (the control's own axes)
+        for angle in (90, 210, 330):
+            a = math.radians(angle)
+            painter.drawLine(c, QtCore.QPointF(c.x() + math.cos(a) * k * 1.15,
+                                               c.y() - math.sin(a) * k * 1.15))
+    elif badge == "grab":         # hook closing on a dot
+        painter.drawArc(QtCore.QRectF(c.x() - k, c.y() - k, 2 * k, 2 * k), 90 * 16, 250 * 16)
+        painter.setBrush(fg)
+        painter.drawEllipse(c, k * 0.32, k * 0.32)
+    elif badge == "release":      # dot with an arrow leaving it
+        painter.setBrush(fg)
+        painter.drawEllipse(QtCore.QPointF(c.x() - k * 0.55, c.y() + k * 0.55), k * 0.3, k * 0.3)
+        painter.setBrush(QtCore.Qt.NoBrush)
+        tip = QtCore.QPointF(c.x() + k * 0.8, c.y() - k * 0.8)
+        painter.drawLine(QtCore.QPointF(c.x() - k * 0.2, c.y() + k * 0.2), tip)
+        painter.drawLine(tip, QtCore.QPointF(tip.x() - k * 0.6, tip.y()))
+        painter.drawLine(tip, QtCore.QPointF(tip.x(), tip.y() + k * 0.6))
     elif isinstance(badge, str) and len(badge) <= 2:
         font = QtGui.QFont()
         font.setPixelSize(max(6, int(r * 1.5)))
@@ -305,7 +322,7 @@ def draw_badge(painter, badge, accent, size):
 BADGES = ("plus", "minus", "camera", "offset", "tracking", "style", "range",
           "eye", "selected", "bounce", "flow", "cycle", "cut", "delete", "paste",
           "paste_rel", "clear", "all", "character", "relative", "group", "bake",
-          "cancel", "dot")
+          "cancel", "object", "grab", "release", "dot")
 
 
 def draw_expand_arrow(painter, rect, expanded, vertical=False, color=None):

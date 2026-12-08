@@ -150,6 +150,33 @@ def main():
     check("graph editor: nothing selected, key on current frame",
           ge, "linear", [("ball.tx", 15), ("ball.ty", 15)], lin)
 
+    # 5. Break / Unify on several selected keys, one undo each.
+    reset()
+    lock = lambda f: cmds.keyTangent("ball.tx", q=True, time=(f, f), lock=True)[0]
+    angles = lambda f: (cmds.keyTangent("ball.tx", q=True, time=(f, f), inAngle=True)[0],
+                        cmds.keyTangent("ball.tx", q=True, time=(f, f), outAngle=True)[0])
+    cmds.selectKey("ball.tx", time=(5, 10))
+    assert core.break_tangents() == 2
+    assert not lock(5) and not lock(10) and lock(1) and lock(15), "break: wrong keys"
+    cmds.undo()
+    assert lock(5) and lock(10), "break: one undo did not relock"
+    core.break_tangents()
+    cmds.keyTangent("ball.tx", edit=True, time=(5, 5), inAngle=40)
+    cmds.keyTangent("ball.tx", edit=True, time=(5, 5), outAngle=-30)
+    assert core.unify_tangents() == 2
+    a_in, a_out = angles(5)
+    assert lock(5) and lock(10), "unify: not locked"
+    assert abs(a_in - 40) < 1e-3 and abs(a_out + 30) < 1e-3, ("unify moved handles", angles(5))
+    cmds.undo()
+    assert not lock(5), "unify: one undo did not unlock"
+    assert core.unify_tangents_to_default() == 2
+    a_in, a_out = angles(5)
+    itt, ott = core.default_tangent_types()
+    assert lock(5) and abs(a_in - a_out) < 1e-3, ("unify to default", angles(5))
+    assert cmds.keyTangent("ball.tx", q=True, time=(5, 5), itt=True)[0] == itt
+    assert cmds.keyTangent("ball.tx", q=True, time=(5, 5), ott=True)[0] == ott
+    print("PASS: break / unify (keep handles) / unify to default on selected keys")
+
     print("ALL PASS")
 
 

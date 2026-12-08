@@ -122,7 +122,7 @@ TOOL_REGISTRY = [
         "icon_file": "curveTool.png",
         "icon_key":  "tween",
         "group":     "timing",
-        "version":   "1.1.0",
+        "version":   "1.2.0",
         "expanded_default": False,
         "context_actions": [
             ("Bounce Tangent (Both Sides)",   "bounce_tangent"),
@@ -133,6 +133,10 @@ TOOL_REGISTRY = [
             None,
             ("Cycle Match: Last Key to First", "cycle_match_tangent"),
             ("Cycle Match: First Key to Last", "cycle_match_first"),
+            None,
+            ("Break Tangents",                "break_tangents"),
+            ("Unify Tangents (Keep Handles)", "unify_tangents"),
+            ("Unify Tangents to Default",     "unify_tangents_to_default"),
         ],
         "variants": [
             {"id": "auto_legacy", "pinned_default": True, "label": "Auto Spline (Legacy)", "icon_file": "AutoSpline.png",
@@ -362,7 +366,8 @@ TOOL_REGISTRY = [
         "id":        "temp_controls",
         "label":     "Temp Controls",
         "tooltip":   "Temporary controls that drive rig controls: animate in "
-                     "world, relative or group space, then bake down",
+                     "world, relative, group or object space, grab and release "
+                     "mid-shot, then bake down",
         "module":    "temp_controls",
         "launch_fn": "show",
         "quick_fn":  "click",
@@ -371,16 +376,22 @@ TOOL_REGISTRY = [
         "icon_file": "temp_controls.png",
         "icon_key":  "temp_ctrl",
         "group":     "viewport",
-        "version":   "1.0.0",
+        "version":   "1.1.0",
         "expanded_default": False,
         "context_actions": [
             ("Create in World Space",         "create_world"),
             ("Create Relative to Last Selected", "create_relative"),
             ("Create Group Control",          "create_group"),
+            ("Create in Object Space",        "create_object"),
+            None,
+            ("Grab Last Selected (from this frame)", "grab"),
+            ("Release (from this frame)",     "release"),
             None,
             ("Bake Down",                     "bake_down"),
             ("Cancel (Keep Original Animation)", "cancel"),
             ("Select All Temp Controls",      "select_all"),
+            None,
+            ("Help: How to Grab and Release", "show_grab_help"),
         ],
         "variants": [
             {"id": "relative", "label": "Temp Controls: Relative", "fn": "create_relative",
@@ -389,6 +400,15 @@ TOOL_REGISTRY = [
             {"id": "group", "label": "Temp Controls: Group", "fn": "create_group",
              "badge": "group", "tip": "One group control moves, turns or scales "
                                       "all the selected controls."},
+            {"id": "object", "label": "Temp Controls: Object Space", "fn": "create_object",
+             "badge": "object", "tip": "Each temp control uses its rig control's own "
+                                       "axes, fixed at the current frame."},
+            {"id": "grab", "label": "Grab", "fn": "grab",
+             "badge": "grab", "tip": "Select temp controls, then (last) an object: "
+                                     "from this frame on they move with it."},
+            {"id": "release", "label": "Release", "fn": "release",
+             "badge": "release", "tip": "From this frame on the selected temp controls "
+                                        "are back in their own space."},
             {"id": "bake", "label": "Bake Down", "fn": "bake_down",
              "badge": "bake", "tip": "Key the rig controls and remove the temp "
                                      "controls (selected ones, else all)."},
@@ -918,16 +938,7 @@ def launch_tool_fn(tool_id, fn_name=None, track=True):
         fn_name = tool["launch_fn"]
 
     try:
-        if module_name not in sys.modules:
-            mod = importlib.import_module(module_name)
-        else:
-            mod = sys.modules[module_name]
-
-        fn = mod
-        for attr in fn_name.split("."):
-            fn = getattr(fn, attr, None)
-            if fn is None:
-                break
+        fn = _tool_function(module_name, fn_name)
         if fn is None:
             cmds.warning(
                 "ATK Toolbar: module '{}' has no attribute '{}'.".format(
@@ -964,6 +975,40 @@ def launch_tool_fn(tool_id, fn_name=None, track=True):
         cmds.warning("ATK Toolbar: error launching '{}': {}".format(tool_id, exc))
 
 
+def _lookup(mod, fn_name):
+    fn = mod
+    for attr in fn_name.split("."):
+        fn = getattr(fn, attr, None)
+        if fn is None:
+            return None
+    return fn
+
+
+def _tool_function(module_name, fn_name):
+    """Import *module_name* and return its (dotted) function *fn_name*.
+
+    If the module Maya already has loaded lacks the function, it is an older
+    copy from before the scripts were reinstalled: shut it down, import the
+    installed file afresh and look again, instead of failing until Reload
+    Scripts or a Maya restart. Returns None if the function is still missing.
+    """
+    mod = sys.modules.get(module_name)
+    if mod is None:
+        return _lookup(importlib.import_module(module_name), fn_name)
+    fn = _lookup(mod, fn_name)
+    if fn is not None:
+        return fn
+    shutdown = getattr(mod, "shutdown", None)
+    if callable(shutdown):
+        try:
+            shutdown()
+        except Exception:
+            pass
+    del sys.modules[module_name]
+    importlib.invalidate_caches()
+    return _lookup(importlib.import_module(module_name), fn_name)
+
+
 def tool_variants(tool_id):
     tool = _tool_by_id(tool_id)
     return list(tool.get("variants", ())) if tool else []
@@ -980,10 +1025,10 @@ def launch_variant(tool_id, variant_id, track=True):
         record_usage(tool_id)
     module_name = variant.get("module", tool["module"])
     try:
-        mod = sys.modules.get(module_name) or importlib.import_module(module_name)
-        fn = mod
-        for attr in variant["fn"].split("."):
-            fn = getattr(fn, attr)
+        fn = _tool_function(module_name, variant["fn"])
+        if fn is None:
+            raise AttributeError("module '{}' has no attribute '{}'".format(
+                module_name, variant["fn"]))
         with _watch_launch():
             fn(*variant.get("args", ()))
     except Exception as exc:
