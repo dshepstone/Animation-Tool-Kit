@@ -321,28 +321,34 @@ TOOL_REGISTRY = [
     },
     {
         "id":        "micro_mode",
-        "label":     "Micro Mode",
-        "tooltip":   "One click for slow, precise drags in the viewport (no window)",
+        "label":     "Micro Move / Rotate",
+        "tooltip":   "Maya's Move and Rotate manipulators, slowed down to a "
+                     "percentage you set, for precise posing",
         "module":    "micro_mode",
-        "launch_fn": "toggle",
-        "quick_tip": "Click: on / off<br>"
-                     "Drag in the viewport: move in the view plane, slowly<br>"
-                     "Shift: one direction &middot; Ctrl: turn<br>"
-                     "Channels highlighted in the Channel Box: drag just those<br>"
-                     "Right-click: speed",
+        "launch_fn": "toggle_move",
+        "quick_tip": "Click: Micro Move on / off<br>"
+                     "Arrow in the corner: Micro Rotate<br>"
+                     "Right-click: speed (% of normal manipulator speed)",
         "icon_file": "micro_mode.png",
         "icon_key":  "micro",
         "group":     "viewport",
         "version":   "1.0.0",
         "context_actions": [
-            ("Micro Mode: On",  "turn_on"),
-            ("Micro Mode: Off", "turn_off"),
+            ("Micro Move",   "micro_move"),
+            ("Micro Rotate", "micro_rotate"),
+            ("Off (Normal Speed)", "turn_off"),
             None,
             ("Speed 1 %",  "speed_1"),
             ("Speed 5 %",  "speed_5"),
             ("Speed 10 %", "speed_10"),
             ("Speed 25 %", "speed_25"),
             ("Speed 50 %", "speed_50"),
+            ("Set Speed...", "ask_speed"),
+        ],
+        "variants": [
+            {"id": "rotate", "label": "Micro Rotate", "fn": "toggle_rotate",
+             "badge": "R", "tip": "Maya's Rotate manipulator, slowed down "
+                                  "(right-click: speed)."},
         ],
     },
     {

@@ -38,42 +38,32 @@ class MicroMathTests(unittest.TestCase):
         self.assertAlmostEqual(self.mm.speed_factor(0), 0.001)
         self.assertAlmostEqual(self.mm.speed_factor("bad"), 0.1)
 
-    def test_units_per_pixel(self):
-        # 90 degree lens, 10 units away: the view is 20 units wide.
-        self.assertAlmostEqual(self.mm.units_per_pixel(10, 1000, 90), 0.02)
-        # Twice as far covers twice as much.
-        self.assertAlmostEqual(self.mm.units_per_pixel(20, 1000, 90), 0.04)
-        # Orthographic: the ortho width over the port width.
-        self.assertAlmostEqual(self.mm.units_per_pixel(5, 500, ortho_width=50), 0.1)
-        # Never zero, even at the camera.
-        self.assertGreater(self.mm.units_per_pixel(0, 1000, 90), 0)
+    def drag(self, start, steps, factor):
+        """Play a manipulator drag through slow_value: like Maya's
+        manipulators, each step is added to the channel's current value."""
+        state = self.mm.new_channel(start)
+        value = start
+        for step in steps:
+            out = self.mm.slow_value(state, value + step, factor)
+            if out is not None:
+                value = out
+            # Maya echoes the written value back: nothing more to do.
+            self.assertIsNone(self.mm.slow_value(state, value, factor))
+        return value
 
-    def test_view_plane_delta(self):
-        d = self.mm.view_plane_delta((1, 0, 0), (0, 1, 0), 10, -5, 0.02, 0.1)
-        for got, want in zip(d, (0.02, -0.01, 0.0)):
-            self.assertAlmostEqual(got, want)
-        # A tilted camera moves along its own axes.
-        r = (math.sqrt(.5), 0, -math.sqrt(.5))
-        d = self.mm.view_plane_delta(r, (0, 1, 0), 100, 0, 0.01, 1.0)
-        self.assertAlmostEqual(math.sqrt(sum(v * v for v in d)), 1.0)
+    def test_drag_is_slowed_to_the_speed(self):
+        self.assertAlmostEqual(self.drag(3.0, [0.5] * 40, 0.1), 5.0)    # 20 -> 2
+        self.assertAlmostEqual(self.drag(0.0, [9.0] * 5, 0.5), 22.5)
 
-    def test_channel_steps(self):
-        self.assertEqual(self.mm.channel_step("rotateX", "doubleAngle"), self.mm.STEP_ANGLE)
-        self.assertEqual(self.mm.channel_step("scaleY", "double"), self.mm.STEP_SCALE)
-        self.assertEqual(self.mm.channel_step("footRoll", "double"), self.mm.STEP_LINEAR)
+    def test_back_and_forth(self):
+        self.assertAlmostEqual(self.drag(0.0, [1, 1, 1, 1, -1, -1, -1, -1, -1, -1], 0.25), -0.5)
 
-    def test_modifiers(self):
-        self.assertEqual(self.mm.modifier_name(0), "none")
-        self.assertEqual(self.mm.modifier_name(1), "shift")
-        self.assertEqual(self.mm.modifier_name(4), "ctrl")
-        self.assertEqual(self.mm.modifier_name(5), "ctrl")
-        self.assertEqual(self.mm.modifier_name(8), "none")   # Alt: Maya's camera
+    def test_full_speed_changes_nothing(self):
+        self.assertAlmostEqual(self.drag(1.0, [2, 3, 4], 1.0), 10.0)
 
-    def test_shift_lock(self):
-        self.assertIsNone(self.mm.lock_axis(1, 2))
-        self.assertEqual(self.mm.lock_axis(8, 3), "x")
-        self.assertEqual(self.mm.lock_axis(-2, -9), "y")
-        self.assertEqual(self.mm.lock_axis(50, 0, "y"), "y")
+    def test_uneven_mouse_steps(self):
+        steps = [0.1, 2.0, -0.3, 5.0, 0.01, -1.2, 3.3]
+        self.assertAlmostEqual(self.drag(-4.0, steps, 0.05), -4.0 + sum(steps) * 0.05)
 
 
 class TempControlsSwitchTests(unittest.TestCase):
@@ -98,7 +88,9 @@ class RegistryTests(unittest.TestCase):
         self.assertEqual(tool["group"], "viewport")
         ids = [t["id"] for t in registry()]
         self.assertEqual(ids.index("micro_mode"), ids.index("micro_manipulator") + 1)
-        wanted = {tool["launch_fn"]} | {a[1] for a in tool["context_actions"] if a}
+        wanted = {tool["launch_fn"]} | {a[1] for a in tool["context_actions"] if a} \
+            | {v["fn"] for v in tool["variants"]}
+        self.assertEqual([v["id"] for v in tool["variants"]], ["rotate"])
         self.assertFalse(wanted - functions(MICRO))
         self.assertTrue((TOOLS / "Micro_Mode_1_0_0" / "micro_mode.png").exists())
         self.assertIn("Micro_Mode_1_0_0/micro_mode.py", self.mel)

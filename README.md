@@ -2,8 +2,8 @@
 
 Animation Tool Kit (ATK) Toolbar is a dockable Maya toolbar that installs and launches a curated set of animation, rigging, viewport, and pipeline tools.
 
-Version **1.1.37** adds **Micro Mode** (one click for slow, precise drags in
-the viewport, no window) and, in **Temp Controls**, an **Object** space plus
+Version **1.1.37** adds **Micro Move / Micro Rotate** (Maya's Move and Rotate
+manipulators slowed down to a percentage you set) and, in **Temp Controls**, an **Object** space plus
 **Grab** and **Release** to change a temp control's space mid-shot (a hand
 picking up a prop and putting it down). It keeps everything from 1.1.36:
 Temp Controls, Key Edit, Tumble Around Selection, the Bounce, Flow and Cycle

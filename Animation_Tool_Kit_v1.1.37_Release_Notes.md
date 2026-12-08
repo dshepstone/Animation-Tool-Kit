@@ -1,24 +1,25 @@
-# Animation Tool Kit 1.1.37 — Micro Mode, Temp Controls grab and release
+# Animation Tool Kit 1.1.37 — Micro Move / Rotate, Temp Controls grab and release
 
 One new tool and three new actions in Temp Controls. This completes the
 toolbar expansion plan's phase 2.
 
-## New: Micro Mode
+## New: Micro Move / Micro Rotate
 
-Precise dragging without opening a window. Click the button and the viewport
-becomes a slow drag tool; click it again (or pick any other tool) to go back
-to the tool you were using.
+Maya's own Move and Rotate manipulators, slowed down for precise posing.
+Click the button for **Micro Move**; click the arrow in its corner for
+**Micro Rotate**. The normal manipulator appears and works as usual: axis
+handles, plane handles, and the world / object / gimbal modes set in Maya's
+Move and Rotate tools. The selection just travels a percentage of what you
+drag: at 10 %, dragging a handle 10 cm moves the control 1 cm, and turning
+the rotate ring 45 degrees turns it 4.5 degrees.
 
-- **Drag** anywhere in the viewport: the selection moves in the camera's view
-  plane at a fraction of the mouse speed.
-- **Channels highlighted in the Channel Box**: a left / right drag changes
-  just those channels, custom attributes too (foot roll, finger curls...).
-- **Shift + drag**: one direction only (the first one you drag).
-- **Ctrl + drag**: turn the selection around the camera's view axis.
-- **Speed**: right-click the button -> 1, 5, 10 (default), 25 or 50 %.
-  Remembered between sessions.
+- **Speed**: right-click the button -> 1, 5, 10 (default), 25 or 50 %, or
+  **Set Speed...** for any percentage. It is remembered between sessions.
+- Click the button again, press W / E / R, or pick another tool to go back
+  to normal speed.
+- Each drag is one undo step, and Auto Key keys the slowed values.
+- Locked channels are left alone.
 
-Each drag is one undo step, and Auto Key keys the animated channels you drag.
 The Micro Manipulator window is still there for slider-based nudging.
 
 ## Temp Controls 1.1.0: Object space, Grab and Release
@@ -45,5 +46,5 @@ The Micro Manipulator window is still there for slider-based nudging.
 
 ## Toolbar
 
-- Micro Mode sits next to Micro Manipulator in the viewport group.
+- Micro Move / Rotate sits next to Micro Manipulator in the viewport group.
 - New badges on the Temp Controls buttons for Object Space, Grab and Release.

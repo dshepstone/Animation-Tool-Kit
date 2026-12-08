@@ -30,7 +30,7 @@ After the first test (test1):
 
 | # | Request | Notes |
 |---|---|---|
-| I | Micro control | **Built in 1.1.37 as Micro Mode** (`Micro_Mode_1_0_0/micro_mode.py`): one click turns the viewport into a slow drag tool (no window). Drag = move in the view plane; channels highlighted in the Channel Box = drag just those; Shift = one direction; Ctrl = turn around the view axis. Speed 1-50 % on the right-click menu. Built without waiting for feedback on Micro Manipulator: adjust after testing. |
+| I | Micro control | **Built in 1.1.37 as Micro Move / Micro Rotate** (`Micro_Mode_1_0_0/micro_mode.py`): copies of Maya's Move and Rotate tool contexts; while dragging, each manipulator step is scaled to the speed (% of normal, set on the right-click menu: 1-50 % presets or Set Speed...). One undo step per drag. test1 had a drag-in-the-viewport tool instead; replaced after feedback (it must slow the real manipulator). |
 | J | Temp Controls | **v1 in 1.1.36:** world, relative (last selected carries them) and group spaces; bake down on the rig's key times or every frame; cancel restores the original curves; one undo step each. **1.1.37 (Temp Controls 1.1.0):** Object space (the control's own axes at the current frame); Grab / Release from the current frame (keep motion, or hold pose); one undo step each. `Temp_Controls_1_0_0/temp_controls.py`, checked by `tests/check_temp_controls_maya.py` and `tests/check_phase2_maya.py`. |
 
 ## Not in scope
