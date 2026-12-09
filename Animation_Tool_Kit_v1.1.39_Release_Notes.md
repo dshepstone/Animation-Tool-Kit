@@ -1,7 +1,8 @@
-# Animation Tool Kit 1.1.39 — ATK Search
+# Animation Tool Kit 1.1.39 — ATK Search and Blend to Mirror
 
 Find and run any ATK tool or action by typing its name, and give any of them
-a hotkey or a shelf button.
+a hotkey or a shelf button. Mirror Pose adds Blend to Mirror, and Maya no
+longer crashes on quit because of the toolbar.
 
 ## ATK Search
 
@@ -41,6 +42,35 @@ a hotkey or a shelf button.
 - **Add to Shelf** puts a button for the command on the shelf you have open,
   with the command's icon (and its initials for buttons and actions).
 
+
+## Mirror Pose 1.1.0: Blend to Mirror
+
+- **Blend to Mirror** moves the pose part of the way to its mirror image:
+  0% is the pose as it is, 100% is what Mirror Pose gives. Open it from the
+  new fold-out button on Mirror Pose, or its right-click menu.
+- **Drag** the bar: the pose follows live. Release to keep it as one undo
+  step; Esc or right-click while dragging cancels. The bar then slides back
+  to 0%, so the next drag starts from the new pose. **25 / 50 / 75 / 100%**
+  buttons apply a set amount.
+- **Selected Controls**: only the selected controls move, each toward the
+  mirror of its partner. Select the right hand, drag, and it turns into the
+  left hand's pose while the left hand stays as it is.
+  **Whole Character**: both sides swap gradually.
+- Rotations turn along the shortest arc, so a half blend never wobbles
+  through odd angles. Translations and custom attributes (finger curls...)
+  blend evenly; on / off and IK / FK switches flip at 50%.
+- With auto-key on, animated channels are keyed when you release, like
+  Mirror Pose. Dragging itself sets no keys and fills no undo queue.
+
+## Fixes
+
+- **Maya crash on quit**: when Maya closed, it could crash in PySide6 or
+  shiboken6 and write a MayaCrashLog. The toolbar now deletes everything it
+  made in Qt (the toolbar itself, its windows, popups and event filters)
+  before Python shuts down.
+- **Mirror Pose undo**: run from the toolbar, the first Ctrl+Z after Mirror
+  Pose could do nothing (switching auto-key back on left an extra undo
+  step). One Ctrl+Z now undoes the mirror.
 
 ## Fixes in 1.1.38
 

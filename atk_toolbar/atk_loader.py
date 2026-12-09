@@ -617,15 +617,21 @@ TOOL_REGISTRY = [
         "icon_file": "mirror_pose.png",
         "icon_key":  "mirror_pose",
         "group":     "rigging",
-        "version":   "1.0.0",
+        "version":   "1.1.0",
         "context_actions": [
             ("Mirror Whole Pose", "mirror_pose"),
             ("Mirror Selected Controls Only", "mirror_selected"),
+            None,
+            ("Blend to Mirror...", "show_blend"),
         ],
         "variants": [
             {"id": "selected", "label": "Mirror Selected Controls Only",
              "fn": "mirror_selected", "badge": "selected",
              "tip": "Swap only the selected controls with their partners."},
+            {"id": "blend", "label": "Blend to Mirror",
+             "fn": "show_blend", "badge": "blend",
+             "tip": "Drag the pose part of the way to its mirror image: "
+                    "0% is the pose as it is, 100% is Mirror Pose."},
         ],
     },
     {

@@ -3,7 +3,9 @@
 Animation Tool Kit (ATK) Toolbar is a dockable Maya toolbar that installs and launches a curated set of animation, rigging, viewport, and pipeline tools.
 
 Version **1.1.39** adds **ATK Search**: type the name of any ATK tool or
-action to run it, and give it a hotkey or a shelf button. 1.1.38 fixed the
+action to run it, and give it a hotkey or a shelf button. **Mirror Pose**
+adds **Blend to Mirror**, which drags the pose part of the way to its mirror,
+and a crash when Maya quits is fixed. 1.1.38 fixed the
 Arc Tracer window's close button. 1.1.37 added, in **Temp Controls**, an **Object** space plus
 **Grab** and **Release** to change a temp control's space mid-shot (a hand
 picking up a prop and putting it down), redesigned **Tangent Tools** (with

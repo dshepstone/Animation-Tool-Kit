@@ -39,11 +39,24 @@ Usage
     mirror_pose.mirror_pose()          # whole character of the selection
     mirror_pose.mirror_selected()      # only the selected controls (and
                                        # their partners)
+    mirror_pose.show_blend()           # Blend to Mirror window
+    mirror_pose.blend_to_mirror(50)    # half way to the mirror, selected
+                                       # controls only
+
+Blend to Mirror
+---------------
+Moves the pose part of the way to its mirror image: 0 % is the pose as it
+is, 100 % is what Mirror Pose gives. Rotations turn along the shortest arc
+(quaternion slerp), so a blend never wobbles through odd Euler angles;
+translations and custom attributes blend linearly, and on / off or enum
+switches flip at 50 %. With "selected controls" only the selected controls
+move, each toward the mirror of its partner (one hand into the other's
+pose); with "whole character" both sides swap gradually.
 
 Anything that stops the mirror is explained in a pop-up; nothing fails
 silently.
 
-Version: 1.0.0
+Version: 1.1.0
 """
 
 import math
@@ -54,7 +67,7 @@ try:
 except ImportError:                     # pure-math helpers stay importable
     cmds = None
 
-__version__ = "1.0.0"
+__version__ = "1.1.0"
 
 TOOL_TITLE = "Mirror Pose"
 
@@ -200,6 +213,85 @@ def m3_to_euler(m, rotate_order=0, hint=None):
         if best is None or dist < best_dist - 1e-9:
             best, best_dist = vals, dist
     return best
+
+
+# ---------------------------------------------------------------------------
+# Quaternions (for Blend to Mirror)
+# ---------------------------------------------------------------------------
+
+def quat_from_m3(m):
+    """Unit quaternion (w, x, y, z) of a 3x3 rotation matrix."""
+    tr = m[0][0] + m[1][1] + m[2][2]
+    if tr > 0.0:
+        k = 2.0 * math.sqrt(tr + 1.0)
+        q = (0.25 * k, (m[1][2] - m[2][1]) / k, (m[2][0] - m[0][2]) / k,
+             (m[0][1] - m[1][0]) / k)
+    elif m[0][0] > m[1][1] and m[0][0] > m[2][2]:
+        k = 2.0 * math.sqrt(1.0 + m[0][0] - m[1][1] - m[2][2])
+        q = ((m[1][2] - m[2][1]) / k, 0.25 * k, (m[1][0] + m[0][1]) / k,
+             (m[2][0] + m[0][2]) / k)
+    elif m[1][1] > m[2][2]:
+        k = 2.0 * math.sqrt(1.0 + m[1][1] - m[0][0] - m[2][2])
+        q = ((m[2][0] - m[0][2]) / k, (m[1][0] + m[0][1]) / k, 0.25 * k,
+             (m[2][1] + m[1][2]) / k)
+    else:
+        k = 2.0 * math.sqrt(1.0 + m[2][2] - m[0][0] - m[1][1])
+        q = ((m[0][1] - m[1][0]) / k, (m[2][0] + m[0][2]) / k,
+             (m[2][1] + m[1][2]) / k, 0.25 * k)
+    length = math.sqrt(sum(v * v for v in q)) or 1.0
+    return tuple(v / length for v in q)
+
+
+def m3_from_quat(q):
+    """3x3 rotation matrix of a unit quaternion (inverse of quat_from_m3)."""
+    w, x, y, z = q
+    return [[1 - 2 * (y * y + z * z), 2 * (x * y + w * z), 2 * (x * z - w * y)],
+            [2 * (x * y - w * z), 1 - 2 * (x * x + z * z), 2 * (y * z + w * x)],
+            [2 * (x * z + w * y), 2 * (y * z - w * x), 1 - 2 * (x * x + y * y)]]
+
+
+def quat_slerp(a, b, t):
+    """Shortest-arc interpolation between unit quaternions a and b."""
+    dot = sum(x * y for x, y in zip(a, b))
+    if dot < 0.0:
+        b, dot = tuple(-v for v in b), -dot
+    if dot > 0.9995:
+        out = [x + (y - x) * t for x, y in zip(a, b)]
+    else:
+        theta = math.acos(max(-1.0, min(1.0, dot)))
+        sa = math.sin((1.0 - t) * theta) / math.sin(theta)
+        sb = math.sin(t * theta) / math.sin(theta)
+        out = [sa * x + sb * y for x, y in zip(a, b)]
+    length = math.sqrt(sum(v * v for v in out)) or 1.0
+    return tuple(v / length for v in out)
+
+
+def blend_rotation(current, target, rotate_order, t):
+    """Euler angles (degrees) part way (t = 0..1) from *current* to *target*.
+
+    The two orientations are blended along the shortest arc; of the Euler
+    solutions the one closest to the straight channel blend is returned, so
+    curves stay continuous while dragging.
+    """
+    if t <= 0.0:
+        return list(current)
+    if t >= 1.0:
+        return list(target)
+    qa = quat_from_m3(euler_to_m3(current, rotate_order))
+    qb = quat_from_m3(euler_to_m3(target, rotate_order))
+    hint = [c + (g - c) * t for c, g in zip(current, target)]
+    return m3_to_euler(m3_from_quat(quat_slerp(qa, qb, t)), rotate_order, hint)
+
+
+def blend_value(old, new, t):
+    """One non-rotation channel part way from *old* to *new*."""
+    if t <= 0.0:
+        return old
+    if t >= 1.0:
+        return new
+    if isinstance(old, bool) or isinstance(old, int):
+        return new if t >= 0.5 else old          # switches and enums
+    return float(old) + (float(new) - float(old)) * t
 
 
 # ---------------------------------------------------------------------------
@@ -432,6 +524,20 @@ def _character_key(node):
         return "ns:" + ns
     parts = [p for p in node.split("|") if p]
     return "root:" + (parts[0] if parts else node)
+
+
+def _set_auto_key(state):
+    """Switch auto-key without leaving a step in the undo queue (a stray
+    step after the mirror would make the first Ctrl+Z do nothing)."""
+    state = bool(state)
+    if bool(cmds.autoKeyframe(query=True, state=True)) == state:
+        return
+    undo_on = cmds.undoInfo(query=True, state=True)
+    cmds.undoInfo(stateWithoutFlush=False)
+    try:
+        cmds.autoKeyframe(state=state)
+    finally:
+        cmds.undoInfo(stateWithoutFlush=undo_on)
 
 
 def _settable(plug):
@@ -780,10 +886,24 @@ def _mirror_character(char, targets, to_deg):
     try:
         return _mirror_character_inner(char, targets, to_deg, auto_key)
     finally:
-        cmds.autoKeyframe(state=auto_key)
+        _set_auto_key(auto_key)
 
 
 def _mirror_character_inner(char, targets, to_deg, auto_key):
+    solved = _solve_mirror(char, targets, to_deg)
+    skipped = _write_values(solved["plan"], solved["current"], auto_key,
+                            "Mirror Pose")
+    return {"written": len(solved["plan"]), "skipped": skipped,
+            "failed": solved["failed"], "normal": solved["normal"]}
+
+
+def _solve_mirror(char, targets, to_deg):
+    """Mirrored values of every target, without changing the scene.
+
+    Returns {"current", "plan", "failed", "normal", "samples",
+    "rotate_now"}: *plan* maps each target to {attr: mirrored value}.
+    Auto-key is switched off; the caller puts it back.
+    """
     controls = char.controls
     # 1. Current pose of every control (and the values to restore).
     current = {}
@@ -806,7 +926,7 @@ def _mirror_character_inner(char, targets, to_deg, auto_key):
     samples = {}
     changed = {}
     rest_values = {}
-    cmds.autoKeyframe(state=False)
+    _set_auto_key(False)
     cmds.undoInfo(stateWithoutFlush=False)
     try:
         for ctrl in controls:
@@ -881,11 +1001,17 @@ def _mirror_character_inner(char, targets, to_deg, auto_key):
                     new[attr] = value
         plan[dst] = new
 
-    # 4. Write in one undo chunk, keying like auto-key would.
+    return {"current": current, "plan": plan, "failed": failed,
+            "normal": normal, "samples": samples, "rotate_now": rotate_now}
+
+
+def _write_values(plan, current, auto_key, chunk_name):
+    """Write {ctrl: {attr: value}} in one undo chunk, keying like auto-key
+    would. Returns the channels that could not be set."""
     skipped, set_plugs = [], []
-    cmds.undoInfo(openChunk=True, chunkName="Mirror Pose")
+    cmds.undoInfo(openChunk=True, chunkName=chunk_name)
     try:
-        cmds.autoKeyframe(state=False)
+        _set_auto_key(False)
         for dst, values in plan.items():
             for attr, value in values.items():
                 plug = "{}.{}".format(dst, attr)
@@ -913,8 +1039,501 @@ def _mirror_character_inner(char, targets, to_deg, auto_key):
                 except Exception:
                     pass
     finally:
-        cmds.autoKeyframe(state=auto_key)
+        _set_auto_key(auto_key)
         cmds.undoInfo(closeChunk=True)
+    return skipped
 
-    return {"written": len(plan), "skipped": skipped, "failed": failed,
-            "normal": normal}
+
+# ---------------------------------------------------------------------------
+# Blend to Mirror
+# ---------------------------------------------------------------------------
+
+BLEND_TITLE = "Blend to Mirror"
+OPT_BLEND_SCOPE = "atkMirrorBlendWhole"     # 1 = whole character
+
+
+class MirrorBlend(object):
+    """One blend: the mirror is solved once, then any amount can be shown
+    (``preview``) or kept (``commit``, one undo step).
+
+    With *selected_only* only the selected controls move, each toward the
+    mirror of its partner; otherwise the whole character swaps gradually.
+    """
+
+    def __init__(self, selected_only=True):
+        self.selected_only = selected_only
+        self.channels = []      # (ctrl, kind, attrs, start, target, ro, to_deg)
+        self.controls = 0
+        self.message = ""
+        self.amount = 0.0
+        self._auto_key = None
+
+    # -- set-up -----------------------------------------------------------
+    def begin(self):
+        """Solve the mirror. False (and self.message says why) if nothing
+        can blend."""
+        selection = cmds.ls(selection=True, long=True, type="transform") or []
+        if not selection:
+            self.message = "Select controls on the character first."
+            return False
+        characters = _gather_characters(selection)
+        if not characters:
+            self.message = "The selection is not part of a rig with curve controls."
+            return False
+        to_deg = _to_degrees()
+        sel_set = set(selection)
+        self._auto_key = cmds.autoKeyframe(query=True, state=True)
+        try:
+            for _key, controls in characters.items():
+                char = _Character(controls, _load_snapshot(controls[0]))
+                movable = set(char.partner) | set(char.centres)
+                if self.selected_only:
+                    targets = {c for c in controls if c in sel_set} & movable
+                else:
+                    targets = movable
+                if not targets:
+                    continue
+                solved = _solve_mirror(char, targets, to_deg)
+                self._add(solved, to_deg)
+        finally:
+            _set_auto_key(self._auto_key)
+        if not self.channels:
+            self.message = ("Nothing to blend: the selected controls already "
+                            "match their mirror, or have no partner and are "
+                            "not centre controls.")
+            return False
+        self.message = "{} control{}".format(
+            self.controls, "" if self.controls == 1 else "s")
+        return True
+
+    def _add(self, solved, to_deg):
+        current, samples = solved["current"], solved["samples"]
+        for ctrl, values in solved["plan"].items():
+            used = False
+            rot_attrs = [a for a in _ROTATE
+                         if a in values and _settable("{}.{}".format(ctrl, a))]
+            if rot_attrs:
+                start = [solved["rotate_now"][ctrl][i] for i in range(3)]
+                target = [values[a] * to_deg if a in values else start[i]
+                          for i, a in enumerate(_ROTATE)]
+                if any(abs(s - g) > 1e-6 for s, g in zip(start, target)):
+                    self.channels.append((ctrl, "rotate", rot_attrs, start, target,
+                                          samples[ctrl]["ro"], to_deg))
+                    used = True
+            for attr, value in values.items():
+                if attr in _ROTATE:
+                    continue
+                old = current[ctrl].get(attr)
+                if old is None or abs(float(old) - float(value)) < 1e-7:
+                    continue
+                if not _settable("{}.{}".format(ctrl, attr)):
+                    continue
+                if isinstance(old, bool):
+                    value = bool(round(value))
+                elif isinstance(old, int):
+                    value = int(round(value))
+                self.channels.append((ctrl, "value", [attr], old, value, None, to_deg))
+                used = True
+            if used:
+                self.controls += 1
+
+    # -- values -----------------------------------------------------------
+    def values_at(self, amount):
+        """{plug: value} for *amount* (0..1)."""
+        t = max(0.0, min(1.0, float(amount)))
+        out = {}
+        for ctrl, kind, attrs, start, target, ro, to_deg in self.channels:
+            if kind == "rotate":
+                rot = blend_rotation(start, target, ro, t)
+                for i, attr in enumerate(_ROTATE):
+                    if attr in attrs:
+                        out["{}.{}".format(ctrl, attr)] = rot[i] / to_deg
+            else:
+                out["{}.{}".format(ctrl, attrs[0])] = blend_value(start, target, t)
+        return out
+
+    def _set(self, values):
+        for plug, value in values.items():
+            try:
+                cmds.setAttr(plug, value)
+            except Exception:
+                pass
+
+    # -- scene ------------------------------------------------------------
+    def preview(self, amount):
+        """Show *amount* without undo or keys (while dragging)."""
+        self.amount = amount
+        undo_on = cmds.undoInfo(query=True, state=True)
+        auto_key = cmds.autoKeyframe(query=True, state=True)
+        cmds.undoInfo(stateWithoutFlush=False)
+        _set_auto_key(False)
+        try:
+            self._set(self.values_at(amount))
+        finally:
+            _set_auto_key(auto_key)
+            cmds.undoInfo(stateWithoutFlush=undo_on)
+
+    def cancel(self):
+        """Put the pose back as it was before the blend."""
+        self.preview(0.0)
+
+    def commit(self, amount):
+        """Keep *amount* as one undo step (Ctrl+Z gives the old pose back),
+        keying animated channels if auto-key is on."""
+        self.preview(0.0)
+        if amount <= 0.0:
+            return 0
+        values = self.values_at(amount)
+        plan = {}
+        current = {}
+        for plug, value in values.items():
+            ctrl, attr = plug.rsplit(".", 1)
+            plan.setdefault(ctrl, {})[attr] = value
+            try:
+                current.setdefault(ctrl, {})[attr] = cmds.getAttr(plug)
+            except Exception:
+                pass
+        auto_key = cmds.autoKeyframe(query=True, state=True)
+        _write_values(plan, current, auto_key, BLEND_TITLE)
+        self.amount = amount
+        return len(plan)
+
+
+def blend_to_mirror(percent=100.0, selected_only=True):
+    """Move the selected controls (or the whole character) *percent* of the
+    way to their mirror pose, as one undo step."""
+    blend = MirrorBlend(selected_only)
+    if not blend.begin():
+        _show_report("Nothing to blend", [blend.message], icon="information")
+        return None
+    count = blend.commit(max(0.0, min(100.0, float(percent))) / 100.0)
+    _in_view("<hl>{}</hl>  {:.0f}%  {} control{}".format(
+        BLEND_TITLE, percent, count, "" if count == 1 else "s"))
+    return count
+
+
+def _blend_whole_character():
+    try:
+        return bool(cmds.optionVar(query=OPT_BLEND_SCOPE))
+    except Exception:
+        return False
+
+
+# ---------------------------------------------------------------------------
+# Blend to Mirror window
+# ---------------------------------------------------------------------------
+
+try:
+    from PySide6 import QtCore, QtGui, QtWidgets
+    from shiboken6 import wrapInstance
+except ImportError:                     # Maya 2024 and older, or no Qt
+    try:
+        from PySide2 import QtCore, QtGui, QtWidgets
+        from shiboken2 import wrapInstance
+    except ImportError:
+        QtWidgets = None
+
+_ACCENT = "#e8b85a"
+_BLEND_STYLE = """
+QDialog { background-color: #262626; color: #d8d8d8;
+          font-family: "Segoe UI", "Helvetica Neue", Arial, sans-serif; font-size: 11px; }
+QLabel { color: #d8d8d8; }
+QLabel#Title { color: #f2f2f2; font-size: 15px; font-weight: 600; }
+QLabel#Intro { color: #a8a8a8; }
+QLabel#Section { color: #9a9a9a; font-size: 10px; font-weight: 700; letter-spacing: 1px; }
+QFrame#Rule { background-color: #3a3a3a; max-height: 1px; min-height: 1px; border: none; }
+QLabel#Status { color: #a8a8a8; font-size: 10px; padding: 4px 8px;
+                background-color: #1f1f1f; border-top: 1px solid #333333; }
+QPushButton { background-color: #333333; color: #e6e6e6; border: 1px solid #424242;
+              border-radius: 3px; padding: 4px 10px; min-height: 20px; }
+QPushButton:hover { background-color: #3d3d3d; border-color: %(a)s; }
+QPushButton:pressed { background-color: #2a2a2a; }
+QPushButton:checked { background-color: #4a4232; border-color: %(a)s; color: #f6e3b8; }
+""" % {"a": _ACCENT}
+
+_blend_window = None
+
+
+def show_blend():
+    """Open the Blend to Mirror window."""
+    global _blend_window
+    if QtWidgets is None:
+        return blend_to_mirror(50.0)
+    try:
+        if _blend_window is not None:
+            _blend_window.isVisible()
+    except RuntimeError:
+        _blend_window = None
+    if _blend_window is None:
+        parent = None
+        try:
+            from maya import OpenMayaUI as omui
+            parent = wrapInstance(int(omui.MQtUtil.mainWindow()), QtWidgets.QWidget)
+        except Exception:
+            pass
+        _blend_window = _BlendWindow(parent)
+    _blend_window.show()
+    _blend_window.raise_()
+    _blend_window.activateWindow()
+    return _blend_window
+
+
+if QtWidgets is not None:
+
+    class _BlendTrack(QtWidgets.QWidget):
+        """Drag anywhere along it: 0 % at the left is the pose as it is,
+        100 % at the right its mirror. Release keeps the blend; Esc or
+        right-click while dragging cancels it."""
+
+        pressed = QtCore.Signal()
+        moved = QtCore.Signal(float)
+        released = QtCore.Signal(float)
+        cancelled = QtCore.Signal()
+
+        def __init__(self, parent=None):
+            super(_BlendTrack, self).__init__(parent)
+            self.value = 0.0
+            self.dragging = False
+            self.setMinimumHeight(40)
+            self.setMinimumWidth(240)
+            self.setCursor(QtCore.Qt.SizeHorCursor)
+            self.setFocusPolicy(QtCore.Qt.StrongFocus)
+            self._back = QtCore.QVariantAnimation(self) if hasattr(QtCore, "QVariantAnimation") else None
+            if self._back is not None:
+                self._back.setDuration(220)
+                self._back.setEasingCurve(QtCore.QEasingCurve.OutCubic)
+                self._back.valueChanged.connect(self._set_shown)
+
+        def _groove(self):
+            return QtCore.QRectF(12, self.height() / 2.0 - 5, self.width() - 24, 10)
+
+        def _value_at(self, x):
+            g = self._groove()
+            return max(0.0, min(1.0, (x - g.left()) / max(1.0, g.width())))
+
+        def _set_shown(self, v):
+            self.value = float(v)
+            self.update()
+
+        def settle(self):
+            """Slide the handle back to 0 % (the kept pose is the new start)."""
+            if self._back is None:
+                self._set_shown(0.0)
+                return
+            self._back.stop()
+            self._back.setStartValue(float(self.value))
+            self._back.setEndValue(0.0)
+            self._back.start()
+
+        def mousePressEvent(self, ev):
+            if ev.button() == QtCore.Qt.RightButton and self.dragging:
+                self.dragging = False
+                self.cancelled.emit()
+                self.settle()
+                return
+            if ev.button() != QtCore.Qt.LeftButton:
+                return
+            if self._back is not None:
+                self._back.stop()
+            self.dragging = True
+            self.pressed.emit()
+            if self.dragging:            # begin() may have refused
+                self._set_shown(self._value_at(ev.position().x() if hasattr(ev, "position") else ev.x()))
+                self.moved.emit(self.value)
+
+        def mouseMoveEvent(self, ev):
+            if self.dragging:
+                self._set_shown(self._value_at(ev.position().x() if hasattr(ev, "position") else ev.x()))
+                self.moved.emit(self.value)
+
+        def mouseReleaseEvent(self, ev):
+            if ev.button() == QtCore.Qt.LeftButton and self.dragging:
+                self.dragging = False
+                self.released.emit(self.value)
+                self.settle()
+
+        def keyPressEvent(self, ev):
+            if ev.key() == QtCore.Qt.Key_Escape and self.dragging:
+                self.dragging = False
+                self.cancelled.emit()
+                self.settle()
+                return
+            super(_BlendTrack, self).keyPressEvent(ev)
+
+        def paintEvent(self, _ev):
+            p = QtGui.QPainter(self)
+            p.setRenderHint(QtGui.QPainter.Antialiasing)
+            g = self._groove()
+            p.setPen(QtCore.Qt.NoPen)
+            p.setBrush(QtGui.QColor("#1b1b1b"))
+            p.drawRoundedRect(g, 5, 5)
+            # quarter ticks
+            p.setPen(QtGui.QPen(QtGui.QColor("#4a4a4a"), 1))
+            for i in range(5):
+                x = g.left() + g.width() * i / 4.0
+                p.drawLine(QtCore.QPointF(x, g.bottom() + 4), QtCore.QPointF(x, g.bottom() + 8))
+            fill = QtCore.QRectF(g.left(), g.top(), g.width() * self.value, g.height())
+            if fill.width() > 0.5:
+                grad = QtGui.QLinearGradient(g.topLeft(), g.topRight())
+                grad.setColorAt(0.0, QtGui.QColor("#5c4c2c"))
+                grad.setColorAt(1.0, QtGui.QColor(_ACCENT))
+                p.setPen(QtCore.Qt.NoPen)
+                p.setBrush(grad)
+                p.drawRoundedRect(fill, 5, 5)
+            x = g.left() + g.width() * self.value
+            p.setPen(QtGui.QPen(QtGui.QColor("#151515"), 1.5))
+            p.setBrush(QtGui.QColor("#f2f2f2" if self.dragging else "#d8d8d8"))
+            p.drawEllipse(QtCore.QPointF(x, g.center().y()), 8, 8)
+            if self.dragging or self.value > 0.001:
+                p.setPen(QtGui.QColor("#f2f2f2"))
+                f = QtGui.QFont(self.font())
+                f.setBold(True)
+                p.setFont(f)
+                text = "{:.0f}%".format(self.value * 100.0)
+                fm = QtGui.QFontMetrics(f)
+                w = fm.horizontalAdvance(text) if hasattr(fm, "horizontalAdvance") else fm.width(text)
+                tx = max(0.0, min(self.width() - w, x - w / 2.0))
+                p.drawText(QtCore.QPointF(tx, g.top() - 5), text)
+            p.end()
+
+    class _BlendWindow(QtWidgets.QDialog):
+        def __init__(self, parent=None):
+            super(_BlendWindow, self).__init__(parent)
+            self.setObjectName("atkMirrorBlendWindow")
+            self.setWindowTitle(BLEND_TITLE)
+            # setWindowFlag keeps the close button ("flags & ~hint" drops it)
+            self.setWindowFlag(QtCore.Qt.WindowContextHelpButtonHint, False)
+            self.setStyleSheet(_BLEND_STYLE)
+            self.setMinimumWidth(400)
+            self.blend = None
+
+            outer = QtWidgets.QVBoxLayout(self)
+            outer.setContentsMargins(0, 0, 0, 0)
+            outer.setSpacing(0)
+            body = QtWidgets.QVBoxLayout()
+            body.setContentsMargins(14, 12, 14, 12)
+            body.setSpacing(8)
+            outer.addLayout(body)
+
+            title = QtWidgets.QLabel(BLEND_TITLE)
+            title.setObjectName("Title")
+            body.addWidget(title)
+            intro = QtWidgets.QLabel(
+                "Drag to move the pose toward its mirror image: 0% is the pose "
+                "as it is, 100% is Mirror Pose. Release to keep it (one undo "
+                "step); Esc or right-click while dragging cancels.")
+            intro.setObjectName("Intro")
+            intro.setWordWrap(True)
+            body.addWidget(intro)
+
+            body.addLayout(self._section("CONTROLS"))
+            scope = QtWidgets.QHBoxLayout()
+            self.b_sel = QtWidgets.QPushButton("Selected Controls")
+            self.b_sel.setToolTip("Only the selected controls move, each toward "
+                                  "the mirror of its partner (one hand into the "
+                                  "other hand's pose).")
+            self.b_all = QtWidgets.QPushButton("Whole Character")
+            self.b_all.setToolTip("Every control of the character: both sides "
+                                  "swap gradually.")
+            group = QtWidgets.QButtonGroup(self)
+            for b in (self.b_sel, self.b_all):
+                b.setCheckable(True)
+                group.addButton(b)
+                scope.addWidget(b)
+            (self.b_all if _blend_whole_character() else self.b_sel).setChecked(True)
+            self.b_all.toggled.connect(self._scope_changed)
+            body.addLayout(scope)
+
+            body.addLayout(self._section("BLEND"))
+            self.track = _BlendTrack()
+            self.track.setToolTip("Drag: 0% is the pose as it is, 100% its mirror.")
+            self.track.pressed.connect(self._begin)
+            self.track.moved.connect(self._preview)
+            self.track.released.connect(self._commit)
+            self.track.cancelled.connect(self._cancel)
+            body.addWidget(self.track)
+            quick = QtWidgets.QHBoxLayout()
+            for pct in (25, 50, 75, 100):
+                b = QtWidgets.QPushButton("{}%".format(pct))
+                b.setToolTip("Move {}% of the way to the mirror pose.".format(pct))
+                b.clicked.connect(lambda _c=False, v=pct: self._quick(v))
+                quick.addWidget(b)
+            body.addLayout(quick)
+
+            self.status = QtWidgets.QLabel("Select controls, then drag.")
+            self.status.setObjectName("Status")
+            self.status.setWordWrap(True)
+            outer.addWidget(self.status)
+
+        def _section(self, text):
+            row = QtWidgets.QHBoxLayout()
+            row.setSpacing(6)
+            label = QtWidgets.QLabel(text)
+            label.setObjectName("Section")
+            rule = QtWidgets.QFrame()
+            rule.setObjectName("Rule")
+            rule.setSizePolicy(QtWidgets.QSizePolicy.Expanding, QtWidgets.QSizePolicy.Fixed)
+            row.addWidget(label)
+            row.addWidget(rule, 1)
+            return row
+
+        def _whole(self):
+            return self.b_all.isChecked()
+
+        def _scope_changed(self, whole):
+            try:
+                cmds.optionVar(intValue=(OPT_BLEND_SCOPE, int(bool(whole))))
+            except Exception:
+                pass
+
+        def _begin(self):
+            self.blend = MirrorBlend(selected_only=not self._whole())
+            try:
+                ok = self.blend.begin()
+            except Exception as exc:
+                ok = False
+                self.blend.message = "Could not solve the mirror: {}".format(exc)
+            if not ok:
+                self.status.setText(self.blend.message)
+                self.blend = None
+                self.track.dragging = False
+                return
+            self.status.setText("Blending {}.".format(self.blend.message))
+
+        def _preview(self, value):
+            if self.blend is not None:
+                self.blend.preview(value)
+                self.status.setText("{:.0f}%  ·  {}".format(value * 100.0, self.blend.message))
+
+        def _commit(self, value):
+            if self.blend is None:
+                return
+            try:
+                count = self.blend.commit(value)
+            except Exception as exc:
+                self.blend.cancel()
+                self.status.setText("Could not blend: {}".format(exc))
+                count = None
+            if count:
+                self.status.setText("Kept {:.0f}% of the mirror on {} control{}. "
+                                    "Ctrl+Z undoes it.".format(
+                                        value * 100.0, count, "" if count == 1 else "s"))
+            elif count == 0:
+                self.status.setText("Nothing changed.")
+            self.blend = None
+
+        def _cancel(self):
+            if self.blend is not None:
+                self.blend.cancel()
+                self.blend = None
+                self.status.setText("Cancelled: the pose is as it was.")
+
+        def _quick(self, pct):
+            blend = MirrorBlend(selected_only=not self._whole())
+            if not blend.begin():
+                self.status.setText(blend.message)
+                return
+            count = blend.commit(pct / 100.0)
+            self.status.setText("Moved {} control{} {}% of the way to the mirror. "
+                                "Ctrl+Z undoes it.".format(
+                                    count, "" if count == 1 else "s", pct))

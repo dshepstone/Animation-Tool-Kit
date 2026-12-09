@@ -230,6 +230,12 @@ def draw_badge(painter, badge, accent, size):
                          QtCore.QPointF(c.x(), c.y() + k * 1.6),
                          QtCore.QPointF(c.x() + k, c.y() + k * 0.7))
         painter.drawPath(path)
+    elif badge == "blend":         # ring, one half filled: a pose turning into its mirror
+        ring = QtCore.QRectF(c.x() - k, c.y() - k, 2 * k, 2 * k)
+        painter.drawEllipse(ring)
+        painter.setBrush(fg)
+        painter.setPen(QtCore.Qt.NoPen)
+        painter.drawPie(ring, 90 * 16, 180 * 16)
     elif badge == "cycle":
         painter.drawArc(QtCore.QRectF(c.x() - k, c.y() - k, 2 * k, 2 * k), 60 * 16, 290 * 16)
         tip = QtCore.QPointF(c.x() + k * 0.5, c.y() - k * 0.87)
@@ -327,7 +333,7 @@ def draw_badge(painter, badge, accent, size):
 BADGES = ("plus", "minus", "camera", "offset", "tracking", "style", "range",
           "eye", "selected", "bounce", "flow", "cycle", "cut", "delete", "paste",
           "paste_rel", "clear", "all", "character", "relative", "group", "bake",
-          "cancel", "object", "grab", "release", "dot")
+          "cancel", "object", "grab", "release", "blend", "dot")
 
 
 def draw_expand_arrow(painter, rect, expanded, vertical=False, color=None):

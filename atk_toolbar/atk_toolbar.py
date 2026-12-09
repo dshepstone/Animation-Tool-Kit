@@ -2627,9 +2627,61 @@ def _shutdown_cleanup():
             pass
         _release_anim = None
 
-    # The toolbar widget is owned by Maya's workspaceControl (C++ parent);
-    # just drop our Python reference so nothing outlives the interpreter.
+    # The toolbar widget and its buttons are Python subclasses. Maya only
+    # destroys its workspaceControl after Python has shut down, and
+    # shiboken's own exit clean-up then crashes on them (access violation
+    # in pyside6 / shiboken6 at quit), so delete them now.
+    target = _live_control_widget()
+    if target is not None:
+        for child in target.findChildren(ATKToolbarWidget):
+            try:
+                if shiboken.isValid(child):
+                    shiboken.delete(child)
+            except Exception:
+                pass
     _toolbar_widget = None
+    _delete_python_qobjects()
+
+
+def _atk_module_roots():
+    """Top-level module names whose Qt classes ATK owns."""
+    roots = set(atk_loader.tool_module_roots())
+    roots.add(__name__.split(".")[0])          # atk_toolbar itself
+    return roots
+
+
+def _delete_python_qobjects():
+    """Delete every live Qt object of an ATK class that is still around:
+    windows, popups, event filters, timers, overlays. Anything left would be
+    torn down by shiboken after Python has finalized."""
+    import gc
+    roots = _atk_module_roots()
+
+    def ours(obj):
+        return (type(obj).__module__ or "").split(".")[0] in roots
+
+    found = []
+    for obj in gc.get_objects():
+        try:
+            if isinstance(obj, QtCore.QObject) and ours(obj):
+                found.append(obj)
+        except Exception:
+            continue
+    for obj in found:
+        try:
+            if not shiboken.isValid(obj):
+                continue
+            # A child of another ATK object goes with its parent.
+            parent = obj.parent()
+            if parent is not None and ours(parent) and shiboken.isValid(parent):
+                continue
+            if isinstance(obj, QtWidgets.QWidget):
+                obj.hide()
+            elif isinstance(obj, QtCore.QTimer):
+                obj.stop()
+            shiboken.delete(obj)
+        except Exception:
+            pass
 
 
 def _delete_tool_windows():
@@ -2639,7 +2691,7 @@ def _delete_tool_windows():
     top-level windows with no Maya parent) would otherwise survive until the
     interpreter finalizes.
     """
-    roots = set(atk_loader.tool_module_roots())
+    roots = _atk_module_roots()
     app = QtWidgets.QApplication.instance()
     if app is None:
         return

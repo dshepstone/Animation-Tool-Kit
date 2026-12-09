@@ -505,5 +505,144 @@ class SceneTests(unittest.TestCase):
         self.assertTrue(scene.dialogs)
 
 
+def _quat_angle(mp, a, b):
+    dot = abs(sum(x * y for x, y in zip(a, b)))
+    return 2.0 * math.degrees(math.acos(min(1.0, dot)))
+
+
+class BlendMathTests(unittest.TestCase):
+    def setUp(self):
+        self.mp = load()
+
+    def test_quaternion_round_trip(self):
+        rnd = random.Random(7)
+        for ro in range(6):
+            for _ in range(20):
+                angles = [rnd.uniform(-180, 180) for _ in range(3)]
+                m = self.mp.euler_to_m3(angles, ro)
+                back = self.mp.m3_from_quat(self.mp.quat_from_m3(m))
+                self.assertTrue(m3_close(m, back, 1e-9), (ro, angles))
+
+    def test_blend_rotation_ends_and_halfway(self):
+        mp = self.mp
+        rnd = random.Random(11)
+        for ro in range(6):
+            a = [rnd.uniform(-90, 90) for _ in range(3)]
+            b = [rnd.uniform(-90, 90) for _ in range(3)]
+            self.assertEqual(mp.blend_rotation(a, b, ro, 0.0), a)
+            self.assertEqual(mp.blend_rotation(a, b, ro, 1.0), b)
+            qa = mp.quat_from_m3(mp.euler_to_m3(a, ro))
+            qb = mp.quat_from_m3(mp.euler_to_m3(b, ro))
+            mid = mp.blend_rotation(a, b, ro, 0.5)
+            qm = mp.quat_from_m3(mp.euler_to_m3(mid, ro))
+            total = _quat_angle(mp, qa, qb)
+            self.assertAlmostEqual(_quat_angle(mp, qa, qm), total / 2.0, 5)
+            self.assertAlmostEqual(_quat_angle(mp, qm, qb), total / 2.0, 5)
+
+    def test_blend_rotation_takes_the_short_way(self):
+        # 170 -> -170 about one axis is a 20 degree turn, not 340.
+        mid = self.mp.blend_rotation([0, 0, 170], [0, 0, -170], 0, 0.5)
+        self.assertAlmostEqual(abs(mid[2]), 180.0, 5)
+
+    def test_switches_flip_at_half(self):
+        bv = self.mp.blend_value
+        self.assertEqual(bv(False, True, 0.49), False)
+        self.assertEqual(bv(False, True, 0.5), True)
+        self.assertEqual(bv(0, 2, 0.4), 0)
+        self.assertEqual(bv(0, 2, 0.6), 2)
+        self.assertAlmostEqual(bv(1.0, 3.0, 0.25), 1.5)
+
+
+class BlendSceneTests(unittest.TestCase):
+    """Blend to Mirror on the same fake rig."""
+
+    build = SceneTests.build
+
+    def attrs(self, scene, n):
+        return {k: dict(scene.nodes[v]["attrs"]) for k, v in n.items()}
+
+    def test_full_blend_of_the_selection_matches_mirror_but_leaves_the_partner(self):
+        scene, mp, n = self.build()
+        scene.selection = [n["rarm"]]
+        larm = dict(scene.nodes[n["larm"]]["attrs"])
+        # Reference: Mirror Selected on a fresh copy gives rarm's mirror.
+        ref_scene, ref_mp, ref_n = self.build()
+        ref_scene.selection = [ref_n["rarm"]]
+        ref_mp.mirror_selected()
+        want = ref_scene.nodes[ref_n["rarm"]]["attrs"]
+
+        self.assertEqual(mp.blend_to_mirror(100, selected_only=True), 1)
+        got = scene.nodes[n["rarm"]]["attrs"]
+        for a, v in want.items():
+            self.assertAlmostEqual(got[a], v, 6, a)
+        self.assertEqual(scene.nodes[n["larm"]]["attrs"], larm)   # partner untouched
+        self.assertEqual(scene.chunks, ["open", "close"])
+
+    def test_whole_character_at_100_is_mirror_pose(self):
+        scene, mp, n = self.build()
+        ref_scene, ref_mp, ref_n = self.build()
+        ref_mp.mirror_pose()
+        blend = mp.MirrorBlend(selected_only=False)
+        self.assertTrue(blend.begin())
+        blend.commit(1.0)
+        for k in n:
+            for a, v in ref_scene.nodes[ref_n[k]]["attrs"].items():
+                self.assertAlmostEqual(scene.nodes[n[k]]["attrs"][a], v, 6, (k, a))
+
+    def test_preview_leaves_no_undo_and_cancel_puts_the_pose_back(self):
+        scene, mp, n = self.build()
+        scene.auto_key = True
+        scene.selection = [n["head"], n["larm"]]
+        before = self.attrs(scene, n)
+        blend = mp.MirrorBlend()
+        self.assertTrue(blend.begin())
+        for t in (0.1, 0.4, 0.8):
+            blend.preview(t)
+        self.assertNotEqual(self.attrs(scene, n), before)
+        self.assertEqual(scene.chunks, [])
+        self.assertEqual(scene.keys, [])
+        self.assertTrue(scene.undo_state)
+        self.assertTrue(scene.auto_key)
+        blend.cancel()
+        after = self.attrs(scene, n)
+        for k in n:
+            for a, v in before[k].items():
+                self.assertAlmostEqual(after[k][a], v, 9, (k, a))
+
+    def test_half_blend_turns_half_way(self):
+        scene, mp, n = self.build()
+        scene.selection = [n["head"]]
+        head = scene.nodes[n["head"]]["attrs"]
+        start = [head[a] for a in ROTATE]
+        blend = mp.MirrorBlend()
+        self.assertTrue(blend.begin())
+        blend.commit(1.0)
+        end = [head[a] for a in ROTATE]
+        blend.preview(0.0)       # back to start (outside undo, for the test)
+        blend = mp.MirrorBlend()
+        self.assertTrue(blend.begin())
+        blend.commit(0.5)
+        mid = [head[a] for a in ROTATE]
+        ro = scene.nodes[n["head"]]["attrs"].get("rotateOrder", 4)
+        q = lambda e: mp.quat_from_m3(mp.euler_to_m3(e, ro))
+        total = _quat_angle(mp, q(start), q(end))
+        self.assertGreater(total, 1.0)
+        self.assertAlmostEqual(_quat_angle(mp, q(start), q(mid)), total / 2.0, 4)
+        # custom attributes blend linearly
+        scene.selection = [n["larm"]]
+        curl = scene.nodes[n["larm"]]["attrs"]["fingerCurl"]
+        other = scene.nodes[n["rarm"]]["attrs"]["fingerCurl"]
+        mp.blend_to_mirror(25)
+        self.assertAlmostEqual(scene.nodes[n["larm"]]["attrs"]["fingerCurl"],
+                               curl + (other - curl) * 0.25)
+
+    def test_nothing_selected_says_why(self):
+        scene, mp, n = self.build()
+        scene.selection = []
+        blend = mp.MirrorBlend()
+        self.assertFalse(blend.begin())
+        self.assertIn("Select", blend.message)
+
+
 if __name__ == "__main__":
     unittest.main()
