@@ -534,7 +534,7 @@ class ToolbarLayoutWidgetTests(_FakeMayaCase):
             self.cmds.vars["atk_toolbar_icon_alignment"] = align
             w = self.build("horizontal")
             lay = w.layout()
-            first, last = lay.itemAt(4), lay.itemAt(lay.count() - 1)
+            first, last = lay.itemAt(5), lay.itemAt(lay.count() - 1)   # grip, gear, search, logo, sep
             self.assertEqual(first.spacerItem() is not None, before, align)
             self.assertEqual(last.spacerItem() is not None, after, align)
 

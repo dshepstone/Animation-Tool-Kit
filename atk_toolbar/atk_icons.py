@@ -88,6 +88,11 @@ def make_settings_icon(size=32):
     return _generate_icon("gear", "settings", size)
 
 
+def make_search_icon(size=32):
+    """Magnifier for the ATK Search button."""
+    return _generate_icon("search", "settings", size)
+
+
 def make_logo_icon(size=32):
     """Return the Animation Tool Kit logo icon for the website button."""
     icon_name = "ATK_Logo.png"
@@ -225,6 +230,12 @@ def draw_badge(painter, badge, accent, size):
                          QtCore.QPointF(c.x(), c.y() + k * 1.6),
                          QtCore.QPointF(c.x() + k, c.y() + k * 0.7))
         painter.drawPath(path)
+    elif badge == "blend":         # ring, one half filled: a pose turning into its mirror
+        ring = QtCore.QRectF(c.x() - k, c.y() - k, 2 * k, 2 * k)
+        painter.drawEllipse(ring)
+        painter.setBrush(fg)
+        painter.setPen(QtCore.Qt.NoPen)
+        painter.drawPie(ring, 90 * 16, 180 * 16)
     elif badge == "cycle":
         painter.drawArc(QtCore.QRectF(c.x() - k, c.y() - k, 2 * k, 2 * k), 60 * 16, 290 * 16)
         tip = QtCore.QPointF(c.x() + k * 0.5, c.y() - k * 0.87)
@@ -322,7 +333,7 @@ def draw_badge(painter, badge, accent, size):
 BADGES = ("plus", "minus", "camera", "offset", "tracking", "style", "range",
           "eye", "selected", "bounce", "flow", "cycle", "cut", "delete", "paste",
           "paste_rel", "clear", "all", "character", "relative", "group", "bake",
-          "cancel", "object", "grab", "release", "dot")
+          "cancel", "object", "grab", "release", "blend", "dot")
 
 
 def draw_expand_arrow(painter, rect, expanded, vertical=False, color=None):
@@ -472,6 +483,7 @@ def _draw_symbol(painter, icon_key, accent, size):
         "key_edit": _draw_key_edit,
         "tumble":   _draw_tumble,
         "temp_ctrl": _draw_temp_ctrl,
+        "search":   _draw_search,
     }
 
     fn = dispatch.get(icon_key, _draw_generic)
@@ -495,6 +507,20 @@ def _draw_overlap(painter, accent, s, m):
     painter.setBrush(_FG_COLOR)
     painter.setPen(QtCore.Qt.NoPen)
     painter.drawEllipse(pivot, s * .055, s * .055)
+
+def _draw_search(painter, accent, s, m):
+    """Magnifier with a short spark of text lines inside the lens."""
+    c = QtCore.QPointF(s * .43, s * .43)
+    r = s * .21
+    painter.setPen(_pen(_FG_COLOR, s * .075))
+    painter.setBrush(QtCore.Qt.NoBrush)
+    painter.drawEllipse(c, r, r)
+    painter.setPen(_pen(accent, s * .11))
+    painter.drawLine(QtCore.QPointF(s * .59, s * .59), QtCore.QPointF(s * .79, s * .79))
+    painter.setPen(_pen(accent, s * .05))
+    painter.drawLine(QtCore.QPointF(s * .35, s * .39), QtCore.QPointF(s * .51, s * .39))
+    painter.drawLine(QtCore.QPointF(s * .35, s * .48), QtCore.QPointF(s * .46, s * .48))
+
 
 def _draw_gear(painter, accent, s, m):
     """8-tooth gear."""
