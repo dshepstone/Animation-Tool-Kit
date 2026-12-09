@@ -64,7 +64,7 @@ from . import atk_settings
 # ---------------------------------------------------------------------------
 WORKSPACE_NAME = "ATKToolbar"
 TOOLBAR_LABEL  = "Animation Tool Kit"
-VERSION        = "1.1.38"
+VERSION        = "1.1.39"
 
 # optionVar keys mirrored from atk_settings
 _OPT_ICON_SIZE       = atk_settings.OPT_ICON_SIZE
@@ -431,9 +431,9 @@ def _frame_stepper_on():
 
 
 def _count_layout_items(plan=None):
-    """Return (n_buttons, n_seps) the bar shows: tools, fold-outs, gear and logo."""
+    """Return (n_buttons, n_seps) the bar shows: tools, fold-outs, gear, search and logo."""
     plan = plan or _layout_plan()
-    n_buttons, n_seps = 2, int(_head_separator(plan))
+    n_buttons, n_seps = 3, int(_head_separator(plan))
     for line in plan.lines:
         for item in line:
             if item.kind == "sep":
@@ -447,7 +447,7 @@ def _bar_length(orientation):
     """Pixel length of the bar along its strip (no window chrome)."""
     plan = _layout_plan(orientation)
     btn = plan.button_size
-    parts = [_GRIP_PX, btn, btn]            # grip, gear, logo
+    parts = [_GRIP_PX, btn, btn, btn]       # grip, gear, search, logo
     if orientation == "vertical":
         if _inline_slider_on():
             parts.append(_INB_VSLIDER_BLOCK_HEIGHT)
@@ -651,6 +651,22 @@ def _toolbar_is_floating():
         return bool(cmds.workspaceControl(WORKSPACE_NAME, q=True, floating=True))
     except Exception:
         return True
+
+
+def _open_search():
+    try:
+        from . import atk_search_ui
+        atk_search_ui.show()
+    except Exception as exc:
+        cmds.warning("ATK Toolbar: could not open ATK Search: {}".format(exc))
+
+
+def _open_search_hotkeys():
+    try:
+        from . import atk_search_ui
+        atk_search_ui.show_hotkeys()
+    except Exception as exc:
+        cmds.warning("ATK Toolbar: could not open ATK Hotkeys: {}".format(exc))
 
 
 def _show_whats_new():
@@ -1501,6 +1517,7 @@ class ATKToolbarWidget(QtWidgets.QWidget):
 
             # Settings gear always at the top, ATK logo button just below it
             self._add_settings_btn(layout, icon_sz, show_tips, orientation)
+            self._add_search_btn(layout, icon_sz, show_tips, orientation)
             self._add_logo_btn(layout, icon_sz, show_tips, orientation)
             self._add_inbetweener_slider(layout, orientation)
             if head_sep:
@@ -1529,6 +1546,7 @@ class ATKToolbarWidget(QtWidgets.QWidget):
 
             # Settings gear always anchored to the far left, ATK logo to its right
             self._add_settings_btn(layout, icon_sz, show_tips, orientation)
+            self._add_search_btn(layout, icon_sz, show_tips, orientation)
             self._add_logo_btn(layout, icon_sz, show_tips, orientation)
             if head_sep:
                 self._add_sep(layout, orientation)
@@ -1690,6 +1708,26 @@ class ATKToolbarWidget(QtWidgets.QWidget):
         btn.customContextMenuRequested.connect(
             lambda pos, b=btn: self._settings_context_menu(b, pos)
         )
+        if orientation == "vertical":
+            layout.addWidget(btn, 0, QtCore.Qt.AlignHCenter)
+        else:
+            layout.addWidget(btn)
+
+    def _add_search_btn(self, layout, icon_sz, show_tips, orientation):
+        """ATK Search: find and run any tool or action by name."""
+        btn = QtWidgets.QToolButton()
+        btn.setObjectName("atkSearchButton")
+        btn.setFixedSize(icon_sz + self._button_pad, icon_sz + self._button_pad)
+        btn.setIcon(atk_icons.make_search_icon(icon_sz))
+        btn.setIconSize(QtCore.QSize(icon_sz, icon_sz))
+        btn.setStyleSheet(_BTN_STYLE_SETTINGS)
+        if show_tips:
+            btn.setToolTip("<b>ATK Search</b><br>Find and run any ATK tool or action by "
+                           "name, and give it a hotkey or a shelf button.<br>"
+                           "Right-click: ATK Hotkeys")
+        btn.clicked.connect(_open_search)
+        btn.setContextMenuPolicy(QtCore.Qt.CustomContextMenu)
+        btn.customContextMenuRequested.connect(lambda pos: _open_search_hotkeys())
         if orientation == "vertical":
             layout.addWidget(btn, 0, QtCore.Qt.AlignHCenter)
         else:
@@ -1920,6 +1958,8 @@ class ATKToolbarWidget(QtWidgets.QWidget):
         menu = QtWidgets.QMenu(self)
         menu.setStyleSheet(_MENU_STYLE)
         menu.addAction("Open Settings", lambda: atk_settings.show(rebuild_callback=self.rebuild))
+        menu.addAction("ATK Search...", _open_search)
+        menu.addAction("ATK Hotkeys...", _open_search_hotkeys)
         self._add_layout_menu(menu)
         self._add_tools_menu(menu)
         menu.addSeparator()
