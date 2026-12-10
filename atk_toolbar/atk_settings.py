@@ -32,6 +32,7 @@ except ImportError:
 from . import atk_loader
 from . import atk_icons
 from . import atk_layout
+from . import atk_workspace
 
 # ---------------------------------------------------------------------------
 # Constants
@@ -47,9 +48,11 @@ OPT_ORIENTATION      = "atk_toolbar_orientation"      # str: "horizontal" | "ver
 OPT_ICON_ALIGNMENT   = "atk_toolbar_icon_alignment"   # str: "left" | "center" | "right"
 OPT_SHOW_INLINE_SLIDER = "atk_toolbar_show_inline_slider"  # int 0/1
 OPT_SHOW_FRAME_STEPPER = "atk_toolbar_show_frame_stepper"  # int 0/1
-OPT_DOCK_POSITION    = "atk_toolbar_dock_position"     # str: "above_timeline" | "below_shelf" | "left" | "right"
+OPT_DOCK_POSITION    = "atk_toolbar_dock_position"     # str: one of DOCK_POSITIONS
 
-DOCK_POSITIONS = ("above_timeline", "below_shelf", "left", "right")
+# Every position the bar can dock at; this tab offers the four main ones,
+# the Workspace window all of them.
+DOCK_POSITIONS = atk_workspace.DOCK_POSITIONS
 
 ICON_SIZES = [("Small  (24 px)", 24), ("Medium  (32 px)", 32), ("Large  (48 px)", 48)]
 
@@ -830,7 +833,18 @@ class ATKSettingsDialog(QtWidgets.QDialog):
         dock_note.setObjectName("lbl_subtitle")
         dock_note.setWordWrap(True)
         dock_layout.addWidget(dock_note)
+        self._lbl_dock_other = QtWidgets.QLabel("")
+        self._lbl_dock_other.setObjectName("lbl_subtitle")
+        self._lbl_dock_other.setWordWrap(True)
+        dock_layout.addWidget(self._lbl_dock_other)
         layout.addWidget(dock_group)
+
+        ws_btn = QtWidgets.QPushButton("Open the Workspace Window...")
+        ws_btn.setObjectName("btn_open_workspace")
+        ws_btn.setToolTip("Every dock position, rows and alignment, which groups, tools "
+                          "and buttons show, and saved workspaces you can switch between.")
+        ws_btn.clicked.connect(self._open_workspace)
+        layout.addWidget(ws_btn)
 
         layout.addStretch()
         self._tabs.addTab(tab, "Workspace")
@@ -910,12 +924,7 @@ class ATKSettingsDialog(QtWidgets.QDialog):
         self._rb_vertical.setChecked(orient == "vertical")
         self._rb_horizontal.setChecked(orient != "vertical")
 
-        # Docked position
-        dock_pos = self._get_dock_pref()
-        self._rb_dock_shelf.setChecked(dock_pos == "below_shelf")
-        self._rb_dock_left.setChecked(dock_pos == "left")
-        self._rb_dock_right.setChecked(dock_pos == "right")
-        self._rb_dock_timeline.setChecked(dock_pos not in ("below_shelf", "left", "right"))
+        self._load_dock()
 
         # Display
         self._cb_tooltips.setChecked(bool(_get_pref_int(OPT_SHOW_TOOLTIPS, 1)))
@@ -925,6 +934,21 @@ class ATKSettingsDialog(QtWidgets.QDialog):
             cb.setChecked(bool(_get_pref_int(pref_key, 1)))
 
         self._load_layout()
+
+    def _load_dock(self):
+        """The Docked Position radio buttons from the stored position."""
+        dock_pos = self._get_dock_pref()
+        self._rb_dock_shelf.setChecked(dock_pos == "below_shelf")
+        self._rb_dock_left.setChecked(dock_pos == "left")
+        self._rb_dock_right.setChecked(dock_pos == "right")
+        self._rb_dock_timeline.setChecked(dock_pos not in ("below_shelf", "left", "right"))
+        # A position only the Workspace window offers is kept unless the user
+        # picks one of the radio buttons here.
+        self._loaded_dock = (dock_pos, self._selected_dock_position())
+        other = dock_pos not in ("above_timeline", "below_shelf", "left", "right")
+        self._lbl_dock_other.setText(
+            "Docked: {} (set in the Workspace window).".format(
+                atk_workspace.DOCK_LABELS.get(dock_pos, dock_pos)) if other else "")
 
     @staticmethod
     def _get_dock_pref():
@@ -951,6 +975,9 @@ class ATKSettingsDialog(QtWidgets.QDialog):
         # Docked position
         old_dock = self._get_dock_pref()
         new_dock = self._selected_dock_position()
+        loaded = getattr(self, "_loaded_dock", None)
+        if loaded is not None and loaded[0] == old_dock and loaded[1] == new_dock:
+            new_dock = old_dock          # radio buttons untouched
         cmds.optionVar(sv=(OPT_DOCK_POSITION, new_dock))
 
         # Display
@@ -969,6 +996,14 @@ class ATKSettingsDialog(QtWidgets.QDialog):
             self._redock_toolbar()
         else:
             self._request_rebuild()
+
+    @staticmethod
+    def _open_workspace():
+        try:
+            from . import atk_workspace_ui
+            atk_workspace_ui.show()
+        except Exception as exc:
+            cmds.warning("ATK Toolbar: could not open the Workspace window: {}".format(exc))
 
     @staticmethod
     def _redock_toolbar():
@@ -1208,6 +1243,7 @@ def refresh_open_dialog():
     try:
         if _dialog_instance is not None and not _dialog_instance.isHidden():
             _dialog_instance._load_layout()
+            _dialog_instance._load_dock()
     except RuntimeError:
         _dialog_instance = None
 

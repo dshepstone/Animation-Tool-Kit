@@ -356,6 +356,7 @@ global proc atk__install()
         "Timeline_Ticks_1_0_0/timeline_ticks.py",
         "Timeline_Ticks_1_0_0/timeline_ticks_tracking.py",
         "Temp_Pivot_Tool_1_0_5/temp_pivot_tool.py",
+        "Temp_Pivot_Tool_1_0_5/temp_pivot.py",
         "micro_manipulator_v1_0_0/Micro_Manipulator_v1_0_0.py",
         "inbetweener_2_0_2/vertex_tweener.py",
         "tweenMachine/python/tweenMachine.py",

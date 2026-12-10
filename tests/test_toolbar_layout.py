@@ -51,7 +51,10 @@ def _real_registry():
 
 
 def plan(settings=None, usage=None, **kw):
+    """A plan on one line unless ``settings`` say otherwise (the Full
+    default of two rows has its own tests in TwoRowFullTests)."""
     s = L.default_settings(REGISTRY, GROUPS)
+    s["lines"] = 1
     s.update(settings or {})
     kw.setdefault("group_order", GROUPS)
     return L.plan_layout(REGISTRY, s, usage or {}, **kw)
@@ -67,7 +70,7 @@ def flat(p):
 
 class FullPresetTests(unittest.TestCase):
     def test_default_is_full_registry_order_with_group_separators(self):
-        p = plan()
+        p = plan({"lines": 1})
         self.assertEqual(p.preset, "full")
         self.assertEqual(len(p.lines), 1)
         expected = []
@@ -103,7 +106,11 @@ class FullPresetTests(unittest.TestCase):
         p = L.plan_layout(reg, s, {}, group_order=GROUPS)
         self.assertEqual([i.id for line in p.lines for i in line if i.kind == "tool"],
                          [t["id"] for t in reg])
-        self.assertEqual(sum(1 for line in p.lines for i in line if i.kind == "sep"), 3)
+        # Two rows by default, split between groups: one of the three group
+        # separators becomes the line break.
+        self.assertEqual(len(p.lines), 2)
+        self.assertEqual(sum(1 for line in p.lines for i in line if i.kind == "sep"), 2)
+        self.assertNotEqual(p.lines[0][-1].group, p.lines[1][0].group)
 
 
 class ExpertTests(unittest.TestCase):
@@ -262,13 +269,17 @@ class LinesTests(unittest.TestCase):
         self.assertEqual(len(p.lines), 1)
 
     def test_extra_slots_count_toward_wrapping(self):
-        p = plan({"lines": 2}, show_separators=False, extra_slots={"ticks": 6})
+        p = plan({"lines": 2, "preset": "custom"}, show_separators=False,
+                 extra_slots={"ticks": 6})
         self.assertEqual([i.id for i in p.lines[0]], ["ticks", "tween"])
 
     def test_lines_clamped(self):
+        rev = L.LAYOUT_REV
         self.assertEqual(L.normalize_settings({"lines": 9}, REGISTRY, GROUPS)["lines"], 3)
-        self.assertEqual(L.normalize_settings({"lines": 0}, REGISTRY, GROUPS)["lines"], 1)
-        self.assertEqual(L.normalize_settings({"lines": True}, REGISTRY, GROUPS)["lines"], 1)
+        self.assertEqual(L.normalize_settings({"lines": 0, "layout_rev": rev},
+                                              REGISTRY, GROUPS)["lines"], 1)
+        self.assertEqual(L.normalize_settings({"lines": True, "layout_rev": rev},
+                                              REGISTRY, GROUPS)["lines"], 1)
 
     def test_everything_hidden_gives_one_empty_line(self):
         p = plan({"hidden": IDS})
@@ -425,6 +436,143 @@ class UsageTests(unittest.TestCase):
         raw = json.dumps({"version": 1, "counts": {"a": 3, "b": -1, "c": "4",
                                                    "d": True, "e": 0, "f": 2.5}})
         self.assertEqual(L.decode_usage(raw), {"a": 3})
+
+
+
+class TwoRowFullTests(unittest.TestCase):
+    """ATK 1.1.40: the Full layout holds every tool, so it uses two rows."""
+
+    def full(self, settings=None, **kw):
+        s = L.default_settings(REGISTRY, GROUPS)
+        s.update(settings or {})
+        kw.setdefault("group_order", GROUPS)
+        return L.plan_layout(REGISTRY, s, {}, **kw)
+
+    def test_new_install_full_is_two_rows(self):
+        self.assertEqual(L.default_settings(REGISTRY, GROUPS)["lines"], 2)
+        p = self.full()
+        self.assertEqual(len(p.lines), 2)
+
+    def test_rows_keep_group_order_and_break_between_groups(self):
+        p = self.full()
+        tools = [i.id for line in p.lines for i in line if i.kind == "tool"]
+        self.assertEqual(tools, IDS)
+        # timing (4) | viewport, rigging, pipeline (6): the break nearest
+        # half way that does not cut a group.
+        self.assertEqual([i.id for i in p.lines[0]], ["ticks", "tween", "tangent", "noise"])
+        self.assertEqual(p.lines[1][0].id, "snap")
+        for line in p.lines:
+            self.assertNotEqual(line[0].kind, "sep")
+            self.assertNotEqual(line[-1].kind, "sep")
+
+    def test_breaks_between_groups_without_separators(self):
+        p = self.full(show_separators=False)
+        self.assertEqual([i.id for i in p.lines[0]], ["ticks", "tween", "tangent", "noise"])
+        p = self.full({"expert": True})
+        self.assertEqual(p.lines[1][0].id, "snap")
+
+    def test_uneven_groups_fall_back_to_an_even_split(self):
+        reg = [_tool("t%d" % n, "timing") for n in range(12)] + [_tool("v", "viewport")]
+        s = L.default_settings(reg, GROUPS)
+        p = L.plan_layout(reg, s, {}, group_order=GROUPS, show_separators=False)
+        self.assertEqual([len(line) for line in p.lines], [7, 6])
+
+    def test_action_buttons_count_toward_the_split(self):
+        # Six action buttons beside 'snap' make the viewport group long:
+        # no group boundary is near half way, so the rows wrap by count.
+        p = self.full(show_separators=False, extra_slots={"snap": 6})
+        self.assertEqual(p.lines[0][-1].id, "snap")
+        self.assertEqual(p.lines[1][0].id, "pivot")
+        # With a long first group the boundary right after it is close enough.
+        p = self.full(show_separators=False, extra_slots={"ticks": 6})
+        self.assertEqual([i.id for i in p.lines[0]], ["ticks", "tween", "tangent", "noise"])
+
+    def test_three_rows_also_break_at_groups(self):
+        p = self.full({"lines": 3}, show_separators=False)
+        self.assertEqual(len(p.lines), 3)
+        self.assertEqual([i.group for i in p.lines[1]][:1], ["viewport"])
+
+    def test_old_one_row_full_moves_to_two_rows_once(self):
+        old = {"version": 1, "preset": "full", "lines": 1, "layout_rev": 2}
+        s = L.normalize_settings(old, REGISTRY, GROUPS)
+        self.assertEqual(s["lines"], 2)
+        self.assertEqual(s["layout_rev"], L.LAYOUT_REV)
+        # Once saved at the new revision, a chosen single line is kept.
+        again = L.decode_settings(L.encode_settings(dict(s, lines=1)), REGISTRY, GROUPS)
+        self.assertEqual(again["lines"], 1)
+
+    def test_other_old_layouts_keep_their_rows(self):
+        for data in ({"preset": "grouped", "lines": 1, "layout_rev": 2},
+                     {"preset": "full", "lines": 3, "layout_rev": 2}):
+            s = L.normalize_settings(data, REGISTRY, GROUPS)
+            self.assertEqual(s["lines"], data["lines"])
+
+    def test_old_expanded_state_is_only_dropped_before_rev_2(self):
+        tool = dict(_tool("arc", "viewport"), variants=[{"id": "a", "label": "A"}])
+        reg = REGISTRY + [tool]
+        kept = L.normalize_settings({"expanded": {"arc": True}, "layout_rev": 2}, reg, GROUPS)
+        self.assertTrue(kept["expanded"]["arc"])
+        dropped = L.normalize_settings({"expanded": {"arc": True}, "layout_rev": 1}, reg, GROUPS)
+        self.assertFalse(dropped["expanded"]["arc"])
+
+    def test_hidden_groups_leave_the_bar_and_keep_tool_choices(self):
+        p = self.full({"hidden_groups": ["viewport"], "hidden": ["noise"], "lines": 1})
+        tools = [i.id for line in p.lines for i in line if i.kind == "tool"]
+        self.assertNotIn("snap", tools)
+        self.assertNotIn("pivot", tools)
+        self.assertNotIn("noise", tools)
+        s = L.normalize_settings({"hidden_groups": ["viewport", "nope", 3]}, REGISTRY, GROUPS)
+        self.assertEqual(s["hidden_groups"], ["viewport"])
+        self.assertEqual(s["hidden"], [])
+
+
+class AutoRowsTests(unittest.TestCase):
+    """A bar too long for its room gets more rows (buttons overlapped)."""
+
+    def test_adds_rows_until_it_fits(self):
+        seen = []
+
+        def fits(p):
+            seen.append(len(p.lines))
+            return L.measure(p)[0] <= 200
+        p = plan({"lines": 1}, show_separators=False, icon_size=32, fits=fits)
+        self.assertGreater(len(p.lines), 1)
+        self.assertLessEqual(L.measure(p)[0], 200)
+        self.assertEqual(seen[0], 1)
+        self.assertEqual([i.id for line in p.lines for i in line], IDS)
+
+    def test_chosen_rows_are_a_minimum(self):
+        p = plan({"lines": 3}, fits=lambda p: True)
+        self.assertEqual(len(p.lines), 3)
+
+    def test_stops_at_the_limit_or_when_nothing_is_left_to_wrap(self):
+        p = plan({"lines": 1}, show_separators=False, fits=lambda p: False)
+        self.assertLessEqual(len(p.lines), L.AUTO_LINES_MAX)
+        self.assertEqual([i.id for line in p.lines for i in line], IDS)
+        small = plan({"lines": 1, "hidden": IDS[2:]}, fits=lambda p: False)
+        self.assertEqual(len(small.lines), 2)
+
+    def test_stored_rows_stay_clamped(self):
+        self.assertEqual(L.normalize_settings({"lines": 6, "layout_rev": L.LAYOUT_REV},
+                                              REGISTRY, GROUPS)["lines"], L.LINES_MAX)
+
+
+class TempPivotCollapsedTests(unittest.TestCase):
+    REG = REGISTRY + [{"id": "temp_pivot", "group": "viewport", "label": "Temp Pivot",
+                       "variants": [{"id": "again"}, {"id": "centre"}]}]
+
+    def test_new_install_starts_temp_pivot_collapsed(self):
+        settings = L.default_settings(self.REG, GROUPS)
+        self.assertIs(settings["expanded"]["temp_pivot"], False)
+
+    def test_test_build_layout_collapses_temp_pivot_once(self):
+        old = dict(L.default_settings(self.REG, GROUPS), layout_rev=3)
+        old["expanded"] = dict(old["expanded"], temp_pivot=True)
+        out = L.normalize_settings(old, self.REG, GROUPS)
+        self.assertIs(out["expanded"]["temp_pivot"], False)
+        out["expanded"]["temp_pivot"] = True                     # user opens it
+        again = L.normalize_settings(out, self.REG, GROUPS)
+        self.assertIs(again["expanded"]["temp_pivot"], True)
 
 
 if __name__ == "__main__":

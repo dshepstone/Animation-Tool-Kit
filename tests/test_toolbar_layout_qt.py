@@ -768,5 +768,544 @@ class MainWindowGuardTests(_FakeMayaCase):
         self.assertEqual(calls, [1])
 
 
+
+@unittest.skipIf(QtWidgets is None, "PySide6 is required")
+class TwoRowFullWidgetTests(_FakeMayaCase):
+    def test_new_install_full_bar_has_two_rows_in_group_order(self):
+        self.cmds.vars["atk_toolbar_orientation"] = "horizontal"
+        w = self.tb.ATKToolbarWidget()   # no layout data stored at all
+        self.widgets.append(w)
+        self.assertEqual(len(w._plan.lines), 2)
+        self.assertEqual(self.lines_block(w).layout().count(), 2)
+        order = [i.id for line in w._plan.lines for i in line if i.kind == "tool"]
+        self.assertEqual(order, [t["id"] for t in self.registry])
+        first, second = w._plan.lines[0], w._plan.lines[1]
+        # The rows break between two groups, and groups keep GROUP_ORDER.
+        self.assertNotEqual(first[-1].group, second[0].group)
+        rank = [self.loader.GROUP_ORDER.index(i.group)
+                for line in w._plan.lines for i in line if i.kind == "tool"]
+        self.assertEqual(rank, sorted(rank))
+
+    def test_two_rows_make_a_shorter_taller_bar(self):
+        self.configure("horizontal", lines=1)
+        one_w, one_h = self.tb._calc_content_width(), self.tb._horizontal_bar_height()
+        self.configure("horizontal", lines=2)
+        two_w, two_h = self.tb._calc_content_width(), self.tb._horizontal_bar_height()
+        self.assertLess(two_w, one_w * 0.7)
+        self.assertGreater(two_h, one_h)
+
+    def fit_docked(self, orientation, floating=False, **layout):
+        """Run _resize_to_fit on a fake docked control; returns its widget."""
+        self.configure(orientation, **layout)
+        tb = self.tb
+        if not hasattr(self, "_content"):
+            self._content = QtWidgets.QWidget()
+            self.widgets.append(self._content)
+        edits = []
+
+        def wc(*args, **kw):
+            if kw.get("exists"):
+                return True
+            if kw.get("q"):
+                return floating if kw.get("floating") else 0
+            edits.append(kw)
+            return None
+
+        with mock.patch.object(tb.cmds, "workspaceControl", wc), \
+                mock.patch.object(tb.omui.MQtUtil, "findControl", lambda n: 1), \
+                mock.patch.object(tb, "wrapInstance", lambda ptr, cls: self._content), \
+                mock.patch.object(tb, "_floating_toolbar_window", lambda c: None):
+            tb._resize_to_fit()
+        self.edits = edits
+        return self._content
+
+    def test_docked_bar_grows_and_shrinks_with_rows_and_icons(self):
+        # GUI Maya 2027: two rows -> three rows left the third row cut off,
+        # because the docked control only had a maximum height.
+        sizes = []
+        for layout in ({"lines": 2}, {"lines": 3}, {"lines": 3, "icon": 48},
+                       {"lines": 1}, {"lines": 2}):
+            icon = layout.pop("icon", 24)
+            c = self.fit_docked("horizontal", icon_size=icon, **layout)
+            need = self.tb._horizontal_bar_height()
+            self.assertEqual((c.minimumHeight(), c.maximumHeight()), (need, need), layout)
+            self.assertEqual(c.minimumWidth(), 0)
+            self.assertIn({"edit": True, "height": need}, self.edits)
+            sizes.append(need)
+        self.assertLess(sizes[0], sizes[1])
+        self.assertLess(sizes[1], sizes[2])
+        self.assertLess(sizes[3], sizes[0])
+
+    def test_docked_vertical_bar_pins_its_width(self):
+        c = self.fit_docked("vertical", lines=1)
+        one = self.tb._vertical_bar_width()
+        self.assertEqual((c.minimumWidth(), c.maximumWidth()), (one, one))
+        c = self.fit_docked("vertical", lines=3)
+        three = self.tb._vertical_bar_width()
+        self.assertGreater(three, one)
+        self.assertEqual((c.minimumWidth(), c.maximumWidth()), (three, three))
+        self.assertEqual(c.minimumHeight(), 0)
+
+    def test_floating_bar_drops_the_docked_size_pins(self):
+        self.fit_docked("horizontal", lines=3)
+        c = self.fit_docked("horizontal", floating=True, lines=3)
+        self.assertEqual((c.minimumWidth(), c.minimumHeight()), (0, 0))
+        self.assertEqual(c.maximumHeight(), self.tb._QWIDGETSIZE_MAX)
+
+    def _overlaps(self, w):
+        block = self.lines_block(w)
+        rects = [QtCore.QRect(b.mapTo(block, QtCore.QPoint(0, 0)), b.size())
+                 for b in block.findChildren(QtWidgets.QToolButton) if b.isVisible()]
+        return sum(1 for i, a in enumerate(rects) for b in rects[i + 1:]
+                   if a.intersected(b).width() > 2 and a.intersected(b).height() > 2)
+
+    def test_too_long_bar_wraps_instead_of_overlapping(self):
+        # GUI Maya 2027, 1916 px wide: one row of large icons needed 2648 px
+        # and 37 buttons were drawn on top of each other.
+        room = 1000
+        with mock.patch.object(self.tb, "_available_length",
+                               lambda o: room if o == "horizontal" else None):
+            for icon, lines in ((48, 1), (48, 2), (32, 1), (24, 1)):
+                with self.subTest(icon=icon, lines=lines):
+                    w = self.build("horizontal", icon_size=icon, lines=lines)
+                    self.assertGreaterEqual(len(w._plan.lines), lines)
+                    self.assertLessEqual(self.tb._calc_content_width() - 8, room)
+                    w.resize(room, self.tb._horizontal_bar_height())
+                    self.app.processEvents()
+                    self.assertEqual(self._overlaps(w), 0)
+                    self.assertEqual(w.height(), self.tb._horizontal_bar_height())
+            big = self.build("horizontal", icon_size=48, lines=1)
+            self.assertGreater(len(big._plan.lines), 1)
+        # With room to spare the chosen row count is kept.
+        with mock.patch.object(self.tb, "_available_length", lambda o: 100000):
+            self.assertEqual(len(self.build("horizontal", icon_size=48, lines=1)._plan.lines), 1)
+
+    def test_vertical_bar_never_auto_wraps(self):
+        self.configure("vertical", lines=1)
+        self.assertIsNone(self.tb._available_length("vertical"))
+
+    def docked_env(self, content):
+        tb = self.tb
+
+        def wc(*args, **kw):
+            if kw.get("exists"):
+                return True
+            if kw.get("q"):
+                return False if kw.get("floating") else 0
+            return None
+        return [mock.patch.object(tb.cmds, "workspaceControl", wc),
+                mock.patch.object(tb.omui.MQtUtil, "findControl", lambda n: 1),
+                mock.patch.object(tb, "wrapInstance", lambda ptr, cls: content),
+                mock.patch.object(tb, "_floating_toolbar_window", lambda c: None)]
+
+    def test_fit_check_resizes_a_bar_left_at_its_old_height(self):
+        # User report: after changing rows the bar kept its old height until
+        # Reload Scripts.  The check after each rebuild sizes it again.
+        self.configure("horizontal", lines=2)
+        content = QtWidgets.QWidget()
+        self.widgets.append(content)
+        content.setFixedHeight(176)              # left over from 3 large rows
+        content.show()
+        patches = self.docked_env(content)
+        for p in patches:
+            p.start()
+            self.addCleanup(p.stop)
+        need = self.tb._horizontal_bar_height()
+        self.assertEqual(self.tb._docked_size_off(), (need, 176))
+        self.tb._ensure_fit(tries=1)
+        self.app.processEvents()
+        self.assertEqual(content.height(), need)
+        self.assertIsNone(self.tb._docked_size_off())
+
+    def test_rebuild_current_always_checks_the_size(self):
+        tb = self.tb
+        calls = []
+
+        class Broken(object):
+            def rebuild(self):
+                raise ValueError("tool widget failed")
+        with mock.patch.object(tb, "_toolbar_widget", Broken()), \
+                mock.patch.object(tb, "_ensure_fit", lambda tries=2: calls.append(1)):
+            with self.assertRaises(ValueError):
+                tb.rebuild_current()
+            deadline = time.time() + 1
+            while not calls and time.time() < deadline:
+                self.app.processEvents()
+                time.sleep(0.02)
+        self.assertEqual(calls, [1])
+
+    def test_resize_failure_is_reported_not_hidden(self):
+        tb = self.tb
+        content = QtWidgets.QWidget()
+        self.widgets.append(content)
+        self.configure("horizontal")
+        patches = self.docked_env(content)
+        for p in patches:
+            p.start()
+            self.addCleanup(p.stop)
+        tb._resize_warned[:] = []
+        with mock.patch.object(tb, "_horizontal_bar_height",
+                               side_effect=RuntimeError("boom")):
+            tb._resize_to_fit()
+            tb._resize_to_fit()
+        self.assertEqual(len([w for w in self.cmds.warnings if "size the bar" in w]), 1)
+
+    def test_dock_cell_follows_the_bar_both_ways(self):
+        # GUI Maya: the bar grew but Maya's splitter cell kept its height, so
+        # the extra row was cut off until Reload Scripts.  The cell (a tab
+        # widget under a vertical splitter) must grow and shrink with it.
+        tb = self.tb
+        splitter = QtWidgets.QSplitter(QtCore.Qt.Vertical)
+        self.widgets.append(splitter)
+        viewport = QtWidgets.QWidget()
+        cell = QtWidgets.QTabWidget()
+        content = QtWidgets.QWidget()
+        cell.addTab(content, "ATK")
+        splitter.addWidget(viewport)
+        splitter.addWidget(cell)
+        splitter.resize(800, 900)
+        splitter.setSizes([826, 74])
+        splitter.show()
+        self.app.processEvents()
+        for size in (176, 118, 56):
+            tb._pin_thin_axis(content, "height", size)
+            self.assertTrue(tb._fit_dock_cell(content, "height", size))
+            self.app.processEvents()
+            frame = cell.height() - content.parentWidget().height()
+            self.assertEqual(content.parentWidget().height(), size)
+            self.assertEqual(splitter.sizes()[1], size + frame)
+        tb._release_dock_cell()
+        self.assertEqual(cell.maximumHeight(), 16777215)
+
+    def test_old_single_row_full_layout_opens_on_two_rows(self):
+        old = {"version": 1, "preset": "full", "lines": 1, "layout_rev": 2}
+        self.cmds.vars[self.loader.OPT_LAYOUT] = json.dumps(old)
+        self.assertEqual(self.loader.get_layout_settings()["lines"], 2)
+
+
+@unittest.skipIf(QtWidgets is None, "PySide6 is required")
+class WorkspaceWindowTests(_FakeMayaCase):
+    @classmethod
+    def setUpClass(cls):
+        super(WorkspaceWindowTests, cls).setUpClass()
+        cls.ui = importlib.import_module("atk_toolbar.atk_workspace_ui")
+        cls.ws = cls.ui.atk_workspace
+
+    def window(self):
+        self.cmds.vars.setdefault("atk_toolbar_orientation", "horizontal")
+        w = self.ui.WorkspaceWindow()
+        self.widgets.append(w)
+        w.show()
+        self.app.processEvents()
+        return w
+
+    def names(self, w):
+        return [w._list.item(i).text() for i in range(w._list.count())]
+
+    def select(self, w, name):
+        for i in range(w._list.count()):
+            if w._list.item(i).data(QtCore.Qt.UserRole) == name:
+                w._list.setCurrentRow(i)
+                return
+        raise AssertionError(name)
+
+    def tree_item(self, w, *key):
+        it = QtWidgets.QTreeWidgetItemIterator(w._tree)
+        while it.value():
+            if it.value().data(0, QtCore.Qt.UserRole) == key:
+                return it.value()
+            it += 1
+        raise AssertionError(key)
+
+    def test_window_opens_on_full_with_a_close_button(self):
+        w = self.window()
+        self.assertEqual(self.names(w), ["Full", "Compact", "Minimal"])
+        self.assertEqual(w._list.currentItem().text(), "Full")
+        flags = w.windowFlags()
+        self.assertFalse(flags & QtCore.Qt.WindowContextHelpButtonHint)
+        self.assertEqual(set(w._dock_buttons), set(self.ws.DOCK_POSITIONS))
+        self.assertTrue(w._dock_buttons["above_timeline"].isChecked())
+        self.assertEqual(w._rows.value(), 2)
+        for label in ("New", "Rename", "Delete", "Restore Defaults", "Import", "Export"):
+            self.assertIn(label, w._ws_buttons)
+        self.assertFalse(w._ws_buttons["Delete"].isEnabled())     # built-in
+
+    def test_placement_is_live_and_marks_the_builtin(self):
+        w = self.window()
+        w._dock_buttons["below_status_line"].click()
+        self.assertEqual(self.cmds.vars["atk_toolbar_dock_position"], "below_status_line")
+        w._dock_buttons["left"].click()
+        self.assertEqual(self.cmds.vars["atk_toolbar_dock_position"], "left")
+        self.assertEqual(self.cmds.vars["atk_toolbar_orientation"], "vertical")
+        self.assertEqual(w._rows_label.text(), "Columns")
+        self.assertEqual(w._align.buttons["start"].text(), "Top")
+        self.assertIn("Full *", self.names(w))
+        w._align.buttons["end"].click()
+        self.assertEqual(self.loader.get_layout_settings()["valign"], "bottom")
+
+    def test_arrangement_changes_reach_the_toolbar(self):
+        w = self.window()
+        w._rows.buttons[1].click()
+        w._icons.buttons[48].click()
+        w._align.buttons["start"].click()
+        w._style.setCurrentIndex(w._style.findData("grouped"))
+        w._expert.setChecked(True)
+        s = self.loader.get_layout_settings()
+        self.assertEqual((s["lines"], s["preset"], s["expert"]), (1, "grouped", True))
+        self.assertEqual(self.cmds.vars["atk_toolbar_icon_size"], 48)
+        self.assertEqual(self.cmds.vars["atk_toolbar_icon_alignment"], "left")
+        bar = self.tb.ATKToolbarWidget()
+        self.widgets.append(bar)
+        self.assertEqual(bar._plan.preset, "grouped")
+        self.assertEqual(len(bar._plan.lines), 1)
+
+    def test_contents_tree_hides_groups_tools_and_buttons(self):
+        w = self.window()
+        tool = next(t for t in self.registry if t.get("variants"))
+        group = self.tree_item(w, "group", "viewport")
+        group.setCheckState(0, QtCore.Qt.Unchecked)
+        self.tree_item(w, "tool", "reset").setCheckState(0, QtCore.Qt.Unchecked)
+        variant = tool["variants"][0]
+        self.tree_item(w, "variant", tool["id"], variant["id"]).setCheckState(
+            0, QtCore.Qt.Unchecked)
+        self.tree_item(w, "variant", tool["id"], variant["id"]).setCheckState(
+            1, QtCore.Qt.Checked)
+        self.tree_item(w, "tool", tool["id"]).setCheckState(1, QtCore.Qt.Checked)
+        s = self.loader.get_layout_settings()
+        self.assertEqual(s["hidden_groups"], ["viewport"])
+        self.assertIn("reset", s["hidden"])
+        self.assertIn(variant["id"], s["hidden_variants"][tool["id"]])
+        self.assertIn(variant["id"], self.layout.pinned_ids(tool, s))
+        last = tool["variants"][-1]
+        self.tree_item(w, "variant", tool["id"], last["id"]).setCheckState(
+            1, QtCore.Qt.Checked)
+        self.tree_item(w, "variant", tool["id"], last["id"]).setCheckState(
+            1, QtCore.Qt.Unchecked)
+        s = self.loader.get_layout_settings()
+        self.assertNotIn(last["id"], self.layout.pinned_ids(tool, s))
+        self.assertTrue(s["expanded"][tool["id"]])
+        self.assertTrue(group.child(0).isDisabled())
+        bar = self.tb.ATKToolbarWidget()
+        self.widgets.append(bar)
+        shown = set(bar._button_map)
+        for t in self.registry:
+            if t["group"] == "viewport":
+                self.assertNotIn(t["id"], shown)
+        self.assertNotIn("reset", shown)
+        w._show_everything()
+        s = self.loader.get_layout_settings()
+        self.assertEqual((s["hidden"], s["hidden_groups"]), ([], []))
+
+    def test_switching_workspaces_keeps_each_ones_changes(self):
+        w = self.window()
+        w._dock_buttons["right"].click()
+        self.select(w, "Compact")
+        self.assertEqual(self.loader.get_layout_settings()["preset"], "grouped")
+        self.assertEqual(self.cmds.vars["atk_toolbar_dock_position"], "above_timeline")
+        self.assertEqual(w._list.currentItem().text(), "Compact")
+        self.select(w, "Full")
+        self.assertEqual(self.cmds.vars["atk_toolbar_dock_position"], "right")
+        self.assertEqual(w._list.currentItem().text(), "Full *")
+
+    def test_changes_made_elsewhere_belong_to_the_active_workspace(self):
+        settings = self.loader.get_layout_settings()
+        settings["hidden"] = ["reset"]
+        self.loader.save_layout_settings(settings)       # e.g. the gear menu
+        w = self.window()
+        self.assertIn("Full *", self.names(w))
+        self.select(w, "Minimal")
+        self.select(w, "Full")
+        self.assertEqual(self.loader.get_layout_settings()["hidden"], ["reset"])
+
+    def test_new_rename_delete(self):
+        w = self.window()
+        w._rows.buttons[3].click()
+        self.assertTrue(w._new_workspace("Blocking"))
+        self.assertEqual(w._list.currentItem().text(), "Blocking")
+        self.assertTrue(w._ws_buttons["Delete"].isEnabled())
+        self.assertEqual(self.loader.get_layout_settings()["lines"], 3)
+        with mock.patch.object(w, "_warn") as warn:
+            self.assertFalse(w._new_workspace("full"))
+            warn.assert_called_once()
+        self.assertTrue(w._rename_workspace("Polish"))
+        self.assertIn("Polish", self.names(w))
+        self.assertTrue(w._delete_workspace(confirm=False))
+        self.assertNotIn("Polish", self.names(w))
+        self.assertEqual(w._list.currentItem().text(), "Full *")
+
+    def test_restore_defaults(self):
+        w = self.window()
+        w._dock_buttons["floating"].click()
+        self.assertTrue(w._restore_defaults("this"))
+        self.assertEqual(self.names(w)[0], "Full")
+        self.assertEqual(self.cmds.vars["atk_toolbar_dock_position"], "above_timeline")
+        self.assertTrue(w._dock_buttons["above_timeline"].isChecked())
+
+    def test_export_then_import(self):
+        w = self.window()
+        w._dock_buttons["below_shelf"].click()
+        w._new_workspace("Shared")
+        path = os.path.join(self.temp.name, "shared" + self.ws.EXPORT_EXT)
+        self.assertTrue(w._export_workspace(path))
+        self.assertTrue(w._import_workspace(path))
+        self.assertIn("Shared 2", self.names(w))
+        self.assertEqual(w._list.currentItem().text(), "Shared 2")
+        self.assertTrue(w._dock_buttons["below_shelf"].isChecked())
+        bad = os.path.join(self.temp.name, "bad.json")
+        with open(bad, "w") as handle:
+            handle.write("{not json")
+        with mock.patch.object(w, "_warn") as warn:
+            self.assertFalse(w._import_workspace(bad))
+            warn.assert_called_once()
+
+    def test_everything_persists_for_the_next_session(self):
+        w = self.window()
+        w._new_workspace("Mine")
+        w._dock_buttons["above_shelf"].click()
+        w.close()
+        stored = dict(self.cmds.vars)
+        self.cmds.vars.clear()
+        self.cmds.vars.update(stored)         # what Maya keeps between sessions
+        again = self.window()
+        self.assertEqual(again._list.currentItem().text(), "Mine")
+        self.assertTrue(again._dock_buttons["above_shelf"].isChecked())
+        raw = json.loads(self.cmds.vars[self.ui.OPT_WORKSPACES])
+        self.assertEqual(raw["active"], "Mine")
+
+    def test_broken_stored_data_opens_on_defaults(self):
+        self.cmds.vars[self.ui.OPT_WORKSPACES] = "{broken"
+        w = self.window()
+        self.assertEqual(self.names(w), ["Full", "Compact", "Minimal"])
+
+    def test_gear_menu_and_search_open_it(self):
+        bar = self.build("horizontal")
+        menu = QtWidgets.QMenu()
+        sub = bar._add_workspaces_menu(menu)
+        labels = [a.text() for a in sub.actions() if a.text()]
+        self.assertEqual(labels[:3], ["Full", "Compact", "Minimal"])
+        self.assertIn("Workspace Window...", labels)
+        import inspect
+        self.assertIn('"Workspace..."', inspect.getsource(bar._settings_context_menu))
+        search = importlib.import_module("atk_toolbar.atk_search")
+        self.assertIsNotNone(search.find("atk:workspace"))
+        with mock.patch.object(self.ui, "show") as show:
+            search.run("atk:workspace", remember=False)
+            show.assert_called_once()
+        menu.deleteLater()
+
+    def test_gear_menu_switch_activates(self):
+        self.window()
+        self.ui.activate("Minimal")
+        s = self.loader.get_layout_settings()
+        self.assertEqual(s["preset"], "most_used")
+        self.assertTrue(s["expert"])
+
+    # -- placement round trips (bug: Above the Time Slider did not move the
+    #    bar back after another placement) ---------------------------------
+    _ANCHORS = {"Time Slider": "TimeSliderBar", "Range Slider": "RangeSliderBar",
+                "Shelf": "ShelfBar", "Status Line": "StatusLineBar"}
+
+    def wait(self, ms=400):
+        deadline = time.time() + ms / 1000.0
+        while time.time() < deadline:
+            self.app.processEvents()
+            time.sleep(0.01)
+
+    def docking(self, floating=lambda: False):
+        """Fake an open toolbar: record each re-dock as (dock, candidates)
+        and let the dock watcher see the bar in its position's zone."""
+        tb = self.tb
+        docks = []
+
+        def fake_show():
+            pos = tb._get_dock_position()
+            docks.append((pos, tb._dock_candidates(pos)))
+            # Maya docks the bar; the watcher then re-syncs from its zone.
+            tb._sync_dock_zone(self.ws.dock_zone(pos))
+
+        patches = [
+            mock.patch.object(self.ui, "_toolbar_exists", lambda: True),
+            mock.patch.object(self.ui, "_bar_out_of_place",
+                              lambda dock: floating() != (dock == "floating")),
+            mock.patch.object(tb, "show", fake_show),
+            mock.patch.object(tb, "rebuild_current", lambda: None),
+            mock.patch.object(tb, "_ui_component_anchor", lambda c: self._ANCHORS.get(c)),
+            mock.patch.object(tb, "_ensure_ui_component_visible", lambda c: False),
+            mock.patch.object(tb, "_warn_if_time_slider_damaged", lambda: None),
+        ]
+        for p in patches:
+            p.start()
+            self.addCleanup(p.stop)
+        return docks
+
+    def test_placement_round_trip_docks_back_at_the_original_spot(self):
+        docks = self.docking()
+        w = self.window()
+        start = self.tb._dock_candidates("above_timeline")
+        self.assertEqual(start[0], {"dockToControl": ("TimeSliderBar", "top")})
+        for other in self.ws.DOCK_POSITIONS:
+            if other == "above_timeline":
+                continue
+            with self.subTest(other=other):
+                del docks[:]
+                w._dock_buttons[other].click()
+                self.wait()
+                self.assertEqual(docks[-1][0], other)
+                self.assertEqual(self.cmds.vars["atk_toolbar_dock_position"], other)
+                w._dock_buttons["above_timeline"].click()
+                self.wait()
+                self.assertEqual(len(docks), 2, docks)
+                self.assertEqual(docks[-1], ("above_timeline", start))
+                self.assertEqual(self.cmds.vars["atk_toolbar_dock_position"],
+                                 "above_timeline")
+                self.assertEqual(self.cmds.vars["atk_toolbar_orientation"], "horizontal")
+                self.assertTrue(w._dock_buttons["above_timeline"].isChecked())
+                self.assertEqual(
+                    self.loader.get_layout_settings()["order"],
+                    [t["id"] for t in self.registry])
+
+    def test_clicking_the_chosen_position_puts_a_moved_bar_back(self):
+        docks = self.docking(floating=lambda: True)
+        w = self.window()
+        self.assertTrue(w._dock_buttons["above_timeline"].isChecked())
+        w._dock_buttons["above_timeline"].click()       # bar was floated by hand
+        self.wait()
+        self.assertEqual([d[0] for d in docks], ["above_timeline"])
+
+    def test_switching_workspace_redocks_a_floated_bar(self):
+        docks = self.docking(floating=lambda: True)
+        self.window()
+        self.ui.activate("Compact")                     # same dock, bar floating
+        self.wait()
+        self.assertEqual([d[0] for d in docks], ["above_timeline"])
+
+    def test_dock_watcher_keeps_the_finer_position(self):
+        tb = self.tb
+        self.cmds.vars["atk_toolbar_dock_position"] = "below_timeline"
+        self.assertEqual(tb._sync_dock_zone("above_timeline"), "below_timeline")
+        self.cmds.vars["atk_toolbar_dock_position"] = "above_status_line"
+        self.assertEqual(tb._sync_dock_zone("below_shelf"), "above_status_line")
+        # Dragged to another zone: that zone wins.
+        self.assertEqual(tb._sync_dock_zone("right"), "right")
+        self.assertEqual(self.cmds.vars["atk_toolbar_dock_position"], "right")
+
+    def test_window_says_when_rows_were_added(self):
+        w = self.window()
+        self.assertEqual(w._fit_note.text(), "")
+        with mock.patch.object(self.tb, "_available_length",
+                               lambda o: 900 if o == "horizontal" else None):
+            w._icons.buttons[48].click()
+            w._rows.buttons[1].click()
+            self.assertIn("rows so no buttons overlap", w._fit_note.text())
+        with mock.patch.object(self.tb, "_available_length", lambda o: None):
+            w._rows.buttons[3].click()
+            self.assertEqual(w._fit_note.text(), "")
+
+    def test_dock_icons_draw_for_every_position(self):
+        for pos in self.ws.DOCK_POSITIONS:
+            icon = self.tb.atk_icons.make_dock_icon(pos, 28)
+            self.assertFalse(icon.pixmap(28, 28).isNull(), pos)
+
+
 if __name__ == "__main__":
     unittest.main()
