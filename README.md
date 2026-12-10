@@ -2,10 +2,15 @@
 
 Animation Tool Kit (ATK) Toolbar is a dockable Maya toolbar that installs and launches a curated set of animation, rigging, viewport, and pipeline tools.
 
-Version **1.1.39** adds **ATK Search**: type the name of any ATK tool or
-action to run it, and give it a hotkey or a shelf button. **Mirror Pose**
-adds **Blend to Mirror**, which drags the pose part of the way to its mirror,
-and a crash when Maya quits is fixed. 1.1.38 fixed the
+Version **1.1.40** adds the **Workspace** window: save toolbar set-ups as
+named workspaces (Full, Compact, Minimal or your own), dock the bar above or
+below the Time Slider, shelf, status line or viewport, or float it, and pick
+the alignment, rows, icon size and which groups, tools and buttons show. The
+Full layout now uses two rows, and the bar grows or shrinks to fit its rows
+and icon size. **Temp Pivot** is rebuilt: a temporary pivot handle the
+selection turns around, with nothing left in the scene. 1.1.39 added **ATK
+Search** (run any ATK tool or action by name, with hotkeys and shelf
+buttons) and Mirror Pose's **Blend to Mirror**. 1.1.38 fixed the
 Arc Tracer window's close button. 1.1.37 added, in **Temp Controls**, an **Object** space plus
 **Grab** and **Release** to change a temp control's space mid-shot (a hand
 picking up a prop and putting it down), redesigned **Tangent Tools** (with
@@ -15,7 +20,7 @@ trails. It keeps everything from 1.1.36:
 Temp Controls, Key Edit, Tumble Around Selection, the Bounce, Flow and Cycle
 Match tangents, Pull / Push, the Reset Tool's All Channels and Whole
 Character, and the collapsible, pinnable toolbar.
-See [release notes](Animation_Tool_Kit_v1.1.39_Release_Notes.md).
+See [release notes](Animation_Tool_Kit_v1.1.40_Release_Notes.md).
 
 For an existing video, use **Output → Destination → Force overwrite existing
 output**, or choose a different filename. Failed encoding preserves the old video.

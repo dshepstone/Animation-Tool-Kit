@@ -14,7 +14,8 @@ Two versioned JSON strings, kept in Maya optionVars by the toolbar:
      "order": [...tool ids...], "hidden": [...tool ids...],
      "group_open": {"timing": false, ...},
      "custom_groups": [{"name": "Blocking", "tools": [...], "open": false}],
-     "lines": 1, "valign": "top",
+     "lines": 2, "valign": "top",
+     "hidden_groups": ["pipeline", ...],
      "expanded": {"arc_tracer": true, ...},
      "hidden_variants": {"arc_tracer": ["style", ...], ...},
      "pinned_variants": {"reset": ["translate"], ...},
@@ -25,7 +26,13 @@ show those buttons beside them on the bar; ``hidden_variants`` lists the
 variant buttons the user took off the bar (right-click -> Buttons);
 ``pinned_variants`` the ones that stay on the bar while their tool is
 collapsed. ``layout_rev`` 2 (ATK 1.1.36) started every tool collapsed: an
-older layout's ``expanded`` is dropped once.
+older layout's ``expanded`` is dropped once. ``layout_rev`` 3 (ATK 1.1.40)
+made the Full layout two rows: an older Full layout on one row moves to two
+once. ``layout_rev`` 4 (ATK 1.1.40) starts Temp Pivot collapsed once: its
+variant buttons are new in 1.1.40 and test builds could leave it expanded.
+``hidden_groups`` lists whole groups taken off the bar (the Workspace
+window); the tools keep their own ``hidden`` state for when the group comes
+back.
 
 Icon size and the horizontal alignment keep their own optionVars
 (``atk_toolbar_icon_size``, ``atk_toolbar_icon_alignment``); ``valign`` is
@@ -44,7 +51,7 @@ import math
 from collections import namedtuple
 
 SETTINGS_VERSION = 1
-LAYOUT_REV = 2
+LAYOUT_REV = 4
 USAGE_VERSION = 1
 EXPORT_KIND = "atk_toolbar_layout"
 
@@ -65,6 +72,8 @@ GROUP_LABELS = {
 
 MOST_USED_MIN, MOST_USED_MAX, MOST_USED_DEFAULT = 3, 25, 10
 LINES_MIN, LINES_MAX = 1, 3
+AUTO_LINES_MAX = 6          # rows added on their own when the chosen ones don't fit
+FULL_LINES_DEFAULT = 2      # every tool on one row no longer fits a screen
 MAX_CUSTOM_GROUPS = 8
 MAX_GROUP_NAME = 32
 
@@ -210,8 +219,9 @@ def default_settings(registry, group_order=None):
         "hidden": [],
         "group_open": {g: False for g in registry_groups(registry, group_order)},
         "custom_groups": [],
-        "lines": 1,
+        "lines": FULL_LINES_DEFAULT,
         "valign": "top",
+        "hidden_groups": [],
         "expanded": default_expanded(registry),
         "hidden_variants": {},
         "pinned_variants": {},
@@ -259,22 +269,30 @@ def normalize_settings(data, registry, group_order=None):
         out["expert"] = data["expert"]
     out["most_used_count"] = _clean_int(data.get("most_used_count"), MOST_USED_MIN,
                                         MOST_USED_MAX, MOST_USED_DEFAULT)
+    rev = data.get("layout_rev")
+    if not isinstance(rev, int) or isinstance(rev, bool):
+        rev = 0
     out["lines"] = _clean_int(data.get("lines"), LINES_MIN, LINES_MAX, 1)
+    if rev < 3 and out["preset"] == "full" and out["lines"] == 1:
+        out["lines"] = FULL_LINES_DEFAULT   # 1.1.40: Full moves to two rows once
     if data.get("valign") in VALIGNMENTS:
         out["valign"] = data["valign"]
+    out["hidden_groups"] = _clean_ids(data.get("hidden_groups"),
+                                      set(registry_groups(registry, group_order)))
 
     order = _clean_ids(data.get("order"), known)
     out["order"] = order + [tid for tid in out["order"] if tid not in order]
     out["hidden"] = _clean_ids(data.get("hidden"), known)
 
     expanded = data.get("expanded")
-    rev = data.get("layout_rev")
-    if not isinstance(rev, int) or isinstance(rev, bool) or rev < LAYOUT_REV:
+    if rev < 2:
         expanded = None          # 1.1.36: every tool starts collapsed once
     if isinstance(expanded, dict):
         for tid in out["expanded"]:
             if isinstance(expanded.get(tid), bool):
                 out["expanded"][tid] = expanded[tid]
+    if rev < 4 and "temp_pivot" in out["expanded"]:
+        out["expanded"]["temp_pivot"] = False   # 1.1.40: starts collapsed once
 
     for field in ("hidden_variants", "pinned_variants"):
         stored = data.get(field)
@@ -470,7 +488,9 @@ def _fold_item(kind, item_id, label, group, tools):
 
 def _plan_items(registry, settings, usage, group_order, separators):
     by_id = {t["id"]: t for t in registry}
-    hidden = set(settings["hidden"])
+    hidden_groups = set(settings.get("hidden_groups") or ())
+    hidden = set(settings["hidden"]) | {t["id"] for t in registry
+                                        if t["group"] in hidden_groups}
     visible = [t for t in registry if t["id"] not in hidden]
     user_order = [by_id[tid] for tid in settings["order"]
                   if tid in by_id and tid not in hidden]
@@ -565,14 +585,55 @@ def _slots(item, extra_slots):
     return 1
 
 
-def split_lines(items, lines, extra_slots=None):
-    """Wrap items in order onto up to ``lines`` lines of similar length."""
+def _group_breaks(items, slots, lines):
+    """Indexes to start each new line at, all on group boundaries, or None.
+
+    Each break is the group boundary nearest the even split; None when one
+    of them would leave the lines too uneven (more than a quarter of a line
+    off), so the caller wraps by count instead.
+    """
+    total = sum(slots)
+    per_line = total / float(lines)
+    before, run, candidates, prev_group = [], 0, [], None
+    for i, item in enumerate(items):
+        before.append(run)
+        run += slots[i]
+        if item.kind == "sep":
+            continue
+        if prev_group is not None and item.group != prev_group:
+            candidates.append(i)
+        prev_group = item.group
+    breaks = []
+    for k in range(1, lines):
+        ideal = per_line * k
+        options = [i for i in candidates if not breaks or i > breaks[-1]]
+        if not options:
+            return None
+        best = min(options, key=lambda i: abs(before[i] - ideal))
+        if abs(before[best] - ideal) > max(1.0, per_line * 0.25):
+            return None
+        breaks.append(best)
+    return breaks
+
+
+def split_lines(items, lines, extra_slots=None, at_groups=False):
+    """Wrap items in order onto up to ``lines`` lines of similar length.
+
+    ``at_groups`` (the Full layout) starts each line at a group boundary
+    when that keeps the lines close to even, so no group is cut in two.
+    """
     extra_slots = extra_slots or {}
     items = _clean_separators(items)
     total = sum(_slots(i, extra_slots) for i in items)
-    lines = max(LINES_MIN, min(int(lines), LINES_MAX))
+    lines = max(LINES_MIN, min(int(lines), AUTO_LINES_MAX))
     if total == 0:
         return [[]]
+    if at_groups and lines > 1:
+        breaks = _group_breaks(items, [_slots(i, extra_slots) for i in items], lines)
+        if breaks:
+            cuts = [0] + breaks + [len(items)]
+            out = [items[a:b] for a, b in zip(cuts, cuts[1:])]
+            return [l for l in (_clean_separators(line) for line in out) if l]
     per_line = int(math.ceil(total / float(lines)))
     out, current, used = [], [], 0
     for item in items:
@@ -597,27 +658,46 @@ def merge_slots(*maps):
 
 def plan_layout(registry, settings, usage=None, orientation="horizontal",
                 icon_size=ICON_SIZE_DEFAULT, align="center", show_separators=True,
-                group_order=None, extra_slots=None):
+                group_order=None, extra_slots=None, fits=None):
     """Turn the registry and the layout settings into a :class:`LayoutPlan`.
 
     ``orientation`` does not change which tools show; it only decides
     whether the lines are rows or columns, which the renderer handles.  It is
     accepted so callers pass the whole picture and future layouts can use it.
+
+    ``fits`` is an optional ``fits(plan) -> bool`` (does the bar fit on the
+    screen?).  While it says no, the plan gets one more line, up to
+    ``AUTO_LINES_MAX``: large icons on one row are wider than a screen, and
+    buttons that don't fit end up drawn on top of each other.
     """
     settings = normalize_settings(settings, registry, group_order)
     extra_slots = merge_slots(extra_slots, variant_slots(registry, settings))
     expert = settings["expert"]
     separators = bool(show_separators) and not expert
     items = _plan_items(registry, settings, usage or {}, group_order, separators)
-    return LayoutPlan(
-        lines=split_lines(items, settings["lines"], extra_slots),
-        align=normalize_align(align),
-        icon_size=effective_icon_size(icon_size, expert),
-        expert=expert,
-        spacing=SPACING_EXPERT if expert else SPACING,
-        button_pad=BUTTON_PAD_EXPERT if expert else BUTTON_PAD,
-        preset=settings["preset"],
-    )
+
+    def make(n):
+        return LayoutPlan(
+            lines=split_lines(items, n, extra_slots,
+                              at_groups=settings["preset"] == "full"),
+            align=normalize_align(align),
+            icon_size=effective_icon_size(icon_size, expert),
+            expert=expert,
+            spacing=SPACING_EXPERT if expert else SPACING,
+            button_pad=BUTTON_PAD_EXPERT if expert else BUTTON_PAD,
+            preset=settings["preset"],
+        )
+
+    n = settings["lines"]
+    plan = make(n)
+    if fits is not None:
+        while n < AUTO_LINES_MAX and not fits(plan):
+            more = make(n + 1)
+            n += 1
+            if len(more.lines) <= len(plan.lines):
+                break            # nothing left to wrap
+            plan = more
+    return plan
 
 
 def measure(plan, extra_slots=None, fold_extra=0):

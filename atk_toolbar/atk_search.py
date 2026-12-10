@@ -55,6 +55,11 @@ TOOLBAR_COMMANDS = [
     ("settings", "ATK Settings",
      "Toolbar settings: layout, icon size, which tools are shown, docking.",
      "preferences options layout"),
+    ("workspace", "ATK Workspace",
+     "Set up the toolbar: where it docks, how its buttons line up, which "
+     "groups, tools and buttons it shows, and saved workspaces to switch "
+     "between.",
+     "layout dock position preset toolbar setup customize rows align"),
     ("whats_new", "What's New in ATK",
      "The release notes of the installed Animation Tool Kit version.",
      "release notes changes version"),
@@ -240,6 +245,9 @@ def _run_toolbar_command(name):
     elif name == "settings":
         from . import atk_settings, atk_toolbar
         atk_settings.show(rebuild_callback=atk_toolbar.rebuild_current)
+    elif name == "workspace":
+        from . import atk_workspace_ui
+        atk_workspace_ui.show()
     elif name == "whats_new":
         from . import atk_whats_new
         atk_whats_new.show(installed=False)

@@ -58,13 +58,14 @@ from . import atk_loader
 from . import atk_icons
 from . import atk_layout
 from . import atk_settings
+from . import atk_workspace
 
 # ---------------------------------------------------------------------------
 # Constants
 # ---------------------------------------------------------------------------
 WORKSPACE_NAME = "ATKToolbar"
 TOOLBAR_LABEL  = "Animation Tool Kit"
-VERSION        = "1.1.39"
+VERSION        = "1.1.40"
 
 # optionVar keys mirrored from atk_settings
 _OPT_ICON_SIZE       = atk_settings.OPT_ICON_SIZE
@@ -76,14 +77,30 @@ _OPT_SHOW_INLINE_SLIDER = atk_settings.OPT_SHOW_INLINE_SLIDER
 _OPT_SHOW_FRAME_STEPPER = atk_settings.OPT_SHOW_FRAME_STEPPER
 _OPT_DOCK_POSITION      = atk_settings.OPT_DOCK_POSITION
 
-DOCK_POSITIONS = ("above_timeline", "below_shelf", "left", "right")
+# Every dock position (atk_workspace.DOCK_POSITIONS): above or below the
+# Time Slider, the Shelf, the Status Line or the viewport, left or right of
+# the viewport, or a floating window.
+DOCK_POSITIONS = atk_workspace.DOCK_POSITIONS
 
-_DOCK_MENU_LABELS = {
-    "above_timeline": "Dock Above Timeline",
-    "below_shelf":    "Dock Below Shelf",
-    "left":           "Dock Left of Viewport",
-    "right":          "Dock Right of Viewport",
+_DOCK_MENU_LABELS = {pos: "Dock " + label
+                     for pos, label in atk_workspace.DOCK_LABELS.items()
+                     if pos != "floating"}
+_DOCK_MENU_LABELS["floating"] = "Float Toolbar"
+
+# Dock positions next to one of Maya's UI-element toolbars:
+# (component name for getUIComponentToolBar, side of it to dock on).
+_UI_ELEMENT_DOCKS = {
+    "above_timeline":    ("Time Slider", "top"),
+    "below_timeline":    ("Time Slider", "bottom"),
+    "above_shelf":       ("Shelf", "top"),
+    "below_shelf":       ("Shelf", "bottom"),
+    "above_status_line": ("Status Line", "top"),
+    "below_status_line": ("Status Line", "bottom"),
 }
+
+# Fallback for the viewport top/bottom when Maya's MainPane can't take a
+# docked control: the nearest UI-element position.
+_VIEWPORT_FALLBACK = {"above_viewport": "below_shelf", "below_viewport": "above_timeline"}
 
 _INB_TOOLBAR_SLIDER_WIDTH = 290
 _INB_TOOLBAR_SLIDER_HEIGHT = 52
@@ -381,14 +398,54 @@ def _orientation_pref():
 
 
 def _layout_plan(orientation=None):
-    """Ask the layout engine what to show (see atk_layout.plan_layout)."""
+    """Ask the layout engine what to show (see atk_layout.plan_layout).
+
+    A horizontal bar longer than the room it has gets extra rows on its own
+    (the chosen number is a minimum), so buttons never overlap.
+    """
     orientation = orientation or _orientation_pref()
     settings = atk_loader.get_layout_settings()
     align = _get_alignment() if orientation == "horizontal" else settings["valign"]
+    fits = None
+    room = _available_length(orientation)
+    if room:
+        fits = lambda plan: _bar_length_of(plan, orientation) <= room
     return atk_layout.plan_layout(
         atk_loader.TOOL_REGISTRY, settings, atk_loader.get_usage(), orientation,
         icon_size=_get_icon_size(), align=align, show_separators=_show_separators(),
-        group_order=atk_loader.GROUP_ORDER)
+        group_order=atk_loader.GROUP_ORDER, fits=fits)
+
+
+def _available_length(orientation):
+    """Pixels a horizontal bar may run to before it must wrap, or None.
+
+    Docked: the width of its dock area (the whole Maya window above the
+    Time Slider, the viewport's width at the top or bottom of the viewport).
+    Floating: the screen.  Vertical bars scroll instead, so None.
+    """
+    if orientation != "horizontal":
+        return None
+    try:
+        main = _maya_main_window()
+        if main is None or main.width() <= 0:
+            return None
+        floating = False
+        content = None
+        if cmds.workspaceControl(WORKSPACE_NAME, exists=True):
+            floating = bool(cmds.workspaceControl(WORKSPACE_NAME, q=True, floating=True))
+            ptr = omui.MQtUtil.findControl(WORKSPACE_NAME)
+            if ptr is not None:
+                content = wrapInstance(int(ptr), QtWidgets.QWidget)
+        if floating:
+            screen = QtWidgets.QApplication.primaryScreen()
+            if content is not None and content.window() is not None:
+                screen = content.window().screen() or screen
+            return screen.availableGeometry().width() - 40
+        if content is not None and content.width() > 200:
+            return content.width()
+        return main.width() - 8
+    except Exception:
+        return None
 
 
 def _fold_font():
@@ -445,7 +502,11 @@ def _count_layout_items(plan=None):
 
 def _bar_length(orientation):
     """Pixel length of the bar along its strip (no window chrome)."""
-    plan = _layout_plan(orientation)
+    return _bar_length_of(_layout_plan(orientation), orientation)
+
+
+def _bar_length_of(plan, orientation):
+    """Pixel length of the bar showing ``plan`` (no window chrome)."""
     btn = plan.button_size
     parts = [_GRIP_PX, btn, btn, btn]       # grip, gear, search, logo
     if orientation == "vertical":
@@ -513,6 +574,150 @@ def _get_chrome_height():
 _QWIDGETSIZE_MAX = 16777215
 
 
+def _pin_thin_axis(content, axis, size):
+    """Docked bar: make ``axis`` ("height" or "width") exactly ``size``
+    (minimum and maximum, so it can grow as well as shrink) and leave the
+    other axis free."""
+    if axis == "height":
+        content.setMinimumWidth(0)
+        content.setMaximumWidth(_QWIDGETSIZE_MAX)
+        content.setMinimumHeight(size)
+        content.setMaximumHeight(size)
+    else:
+        content.setMinimumHeight(0)
+        content.setMaximumHeight(_QWIDGETSIZE_MAX)
+        content.setMinimumWidth(size)
+        content.setMaximumWidth(size)
+
+
+_resize_warned = []
+
+
+def _dock_cell(content):
+    """(cell, splitter) holding the docked bar in Maya's layout, or (None, None).
+
+    The cell is the widget right under a QSplitter (Maya's tab widget).
+    """
+    w = content
+    while w is not None:
+        parent = w.parentWidget()
+        if isinstance(parent, QtWidgets.QSplitter):
+            return w, parent
+        if parent is None or _is_maya_main_window(parent):
+            return None, None
+        w = parent
+    return None, None
+
+
+_held_cells = []
+
+
+def _release_dock_cell(keep=None):
+    """Free the size limits put on a cell the bar no longer sits in (it was
+    floated or docked somewhere else), so Maya can lay that space out again."""
+    for cell in list(_held_cells):
+        if cell is keep:
+            continue
+        _held_cells.remove(cell)
+        try:
+            cell.setMinimumSize(0, 0)
+            cell.setMaximumSize(16777215, 16777215)
+        except RuntimeError:
+            pass             # Maya already deleted it
+
+
+def _fit_dock_cell(content, axis, size):
+    """Give the docked bar's splitter cell room for exactly ``size``.
+
+    Maya's cell keeps the size it was created with: a bar that grew was
+    clipped (the extra row hidden) and one that shrank left empty space
+    below it, until Reload Scripts re-created the control (seen in GUI
+    Maya 2027).  The cell gets the bar's size plus its own frame, and the
+    splitter takes the difference from its biggest pane (the viewport).
+    """
+    cell, splitter = _dock_cell(content)
+    _release_dock_cell(keep=cell)
+    if cell is None:
+        return False
+    _held_cells.append(cell)
+    height = axis == "height"
+    # Frame the cell adds around the bar (tab widget margins).
+    inner = content.parentWidget() if content.parentWidget() is not None else content
+    if height:
+        frame = max(0, cell.height() - inner.height())
+    else:
+        frame = max(0, cell.width() - inner.width())
+    target = size + frame
+    if height:
+        cell.setMinimumHeight(target)
+        cell.setMaximumHeight(target)
+    else:
+        cell.setMinimumWidth(target)
+        cell.setMaximumWidth(target)
+    vertical_split = splitter.orientation() == QtCore.Qt.Vertical
+    if vertical_split != height:
+        return True              # the cell's size runs across this splitter
+    sizes = splitter.sizes()
+    idx = splitter.indexOf(cell)
+    if idx < 0 or sizes[idx] == target:
+        return True
+    delta = target - sizes[idx]
+    others = [i for i in range(len(sizes)) if i != idx]
+    if others:
+        big = max(others, key=lambda i: sizes[i])
+        sizes[big] = max(0, sizes[big] - delta)
+    sizes[idx] = target
+    splitter.setSizes(sizes)
+    return True
+
+
+def _warn_resize(exc):
+    """Say once per session when the bar could not be sized (it used to
+    fail silently, leaving the bar at its old height)."""
+    if _resize_warned:
+        return
+    _resize_warned.append(1)
+    cmds.warning("ATK Toolbar: could not size the bar to its rows: {}".format(exc))
+
+
+def _docked_size_off():
+    """(needed, actual) on the docked bar's thin axis when they differ, else None."""
+    try:
+        if not cmds.workspaceControl(WORKSPACE_NAME, exists=True):
+            return None
+        if cmds.workspaceControl(WORKSPACE_NAME, q=True, floating=True):
+            return None
+        ptr = omui.MQtUtil.findControl(WORKSPACE_NAME)
+        if ptr is None:
+            return None
+        content = wrapInstance(int(ptr), QtWidgets.QWidget)
+        # What is visible is the room the bar's parent gives it: the bar
+        # itself can report its new size while being clipped by Maya's cell.
+        shown = content.parentWidget() or content
+        if _orientation_pref() == "vertical":
+            need, have = _vertical_bar_width(), shown.width()
+        else:
+            need, have = _horizontal_bar_height(), shown.height()
+    except Exception:
+        return None
+    return None if need == have else (need, have)
+
+
+def _ensure_fit(tries=2):
+    """After a rebuild, check the docked bar really took its new size and
+    size it again when it did not (the dock can settle after the first
+    resize).  Runs on a short timer from rebuild()."""
+    if _docked_size_off() is None:
+        return
+    _resize_to_fit()
+    if tries > 1:
+        QtCore.QTimer.singleShot(300, lambda: _ensure_fit(tries - 1))
+
+
+def _schedule_fit_check():
+    QtCore.QTimer.singleShot(200, _ensure_fit)
+
+
 def _resize_to_fit():
     """Fit the workspaceControl to its content.
 
@@ -540,24 +745,27 @@ def _resize_to_fit():
         content = None
 
     if not floating:
-        # Docked: cap the wrapper widget's thin axis (Maya's dock layout
-        # respects child maximum sizes) and free the long axis, then nudge
-        # the workspaceControl to the exact size.
+        # Docked: pin the wrapper widget's thin axis to the exact size and
+        # free the long axis, then nudge the workspaceControl to match.
+        # The minimum matters as much as the maximum: a docked control with
+        # a fixed height never grows from a workspaceControl edit alone, so
+        # going from two rows to three (or to bigger icons) used to leave
+        # the extra row cut off (checked in GUI Maya 2027).
         try:
             if orient == "vertical":
-                bar_w = _vertical_bar_width()
-                if content is not None:
-                    content.setMaximumWidth(bar_w)
-                    content.setMaximumHeight(_QWIDGETSIZE_MAX)
-                cmds.workspaceControl(WORKSPACE_NAME, edit=True, width=bar_w)
+                axis, size = "width", _vertical_bar_width()
             else:
-                bar_h = _horizontal_bar_height()
-                if content is not None:
-                    content.setMaximumHeight(bar_h)
-                    content.setMaximumWidth(_QWIDGETSIZE_MAX)
-                cmds.workspaceControl(WORKSPACE_NAME, edit=True, height=bar_h)
-        except Exception:
-            pass
+                axis, size = "height", _horizontal_bar_height()
+            if content is not None:
+                _pin_thin_axis(content, axis, size)
+                _fit_dock_cell(content, axis, size)
+        except Exception as exc:
+            _warn_resize(exc)
+        else:
+            try:
+                cmds.workspaceControl(WORKSPACE_NAME, edit=True, **{axis: size})
+            except Exception:
+                pass     # the Qt size above is what the dock follows
         try:
             if orient == "vertical":
                 cmds.workspaceControl(WORKSPACE_NAME, edit=True,
@@ -569,6 +777,7 @@ def _resize_to_fit():
             pass
         return
 
+    _release_dock_cell()
     chrome = _get_chrome_height()
     if orient == "vertical":
         new_w = _vertical_bar_width()
@@ -586,6 +795,7 @@ def _resize_to_fit():
     # Release any docked-state clamps so the floating window can be sized.
     if content is not None:
         try:
+            content.setMinimumSize(0, 0)
             content.setMaximumWidth(_QWIDGETSIZE_MAX)
             content.setMaximumHeight(_QWIDGETSIZE_MAX)
         except Exception:
@@ -659,6 +869,24 @@ def _open_search():
         atk_search_ui.show()
     except Exception as exc:
         cmds.warning("ATK Toolbar: could not open ATK Search: {}".format(exc))
+
+
+def _open_workspace():
+    """The Workspace window: named toolbar setups, docking and contents."""
+    try:
+        from . import atk_workspace_ui
+        atk_workspace_ui.show()
+    except Exception as exc:
+        cmds.warning("ATK Toolbar: could not open the Workspace window: {}".format(exc))
+
+
+def _switch_workspace(name):
+    """Gear menu -> Workspaces: make another workspace the active one."""
+    try:
+        from . import atk_workspace_ui
+        atk_workspace_ui.activate(name)
+    except Exception as exc:
+        cmds.warning("ATK Toolbar: could not switch workspace: {}".format(exc))
 
 
 def _open_search_hotkeys():
@@ -904,9 +1132,10 @@ def _auto_orient_docked():
         if new_orient is None:
             new_orient = "vertical" if h > w else "horizontal"
 
-        # Keep the saved dock position in sync with where the bar landed.
-        if drop_zone is not None:
-            cmds.optionVar(sv=(_OPT_DOCK_POSITION, drop_zone))
+        # Keep the saved dock position in sync with where the bar landed,
+        # without losing a finer position in the same zone (below the Time
+        # Slider, above the Status Line...).
+        _sync_dock_zone(drop_zone)
 
         cur = (cmds.optionVar(q=_OPT_ORIENTATION)
                if cmds.optionVar(exists=_OPT_ORIENTATION) else "horizontal")
@@ -923,6 +1152,15 @@ def _auto_orient_docked():
         _resize_to_fit()
     except Exception:
         pass
+
+
+def _sync_dock_zone(drop_zone):
+    """Save the dock position for a bar found docked in ``drop_zone``."""
+    stored = _get_dock_position()
+    new = atk_workspace.synced_dock(stored, drop_zone)
+    if new != stored:
+        cmds.optionVar(sv=(_OPT_DOCK_POSITION, new))
+    return new
 
 
 class _DockWatcher(QtCore.QObject):
@@ -1958,6 +2196,8 @@ class ATKToolbarWidget(QtWidgets.QWidget):
         menu = QtWidgets.QMenu(self)
         menu.setStyleSheet(_MENU_STYLE)
         menu.addAction("Open Settings", lambda: atk_settings.show(rebuild_callback=self.rebuild))
+        menu.addAction("Workspace...", _open_workspace)
+        self._add_workspaces_menu(menu)
         menu.addAction("ATK Search...", _open_search)
         menu.addAction("ATK Hotkeys...", _open_search_hotkeys)
         self._add_layout_menu(menu)
@@ -1974,15 +2214,44 @@ class ATKToolbarWidget(QtWidgets.QWidget):
         float_act.triggered.connect(_undock_toolbar)
         float_act.setEnabled(not is_floating)
 
-        dock_label = _DOCK_MENU_LABELS.get(_get_dock_position(), "Dock Toolbar")
+        dock_pos = _get_dock_position()
+        dock_label = _DOCK_MENU_LABELS.get(dock_pos, "Dock Toolbar")
+        if dock_pos == "floating":
+            dock_label = "Dock Above Timeline"
         dock_act = menu.addAction(dock_label)
-        dock_act.triggered.connect(_dock_to_preferred)
+        if dock_pos == "floating":
+            dock_act.triggered.connect(lambda: _dock_to_position("above_timeline"))
+        else:
+            dock_act.triggered.connect(_dock_to_preferred)
         dock_act.setEnabled(is_floating)
 
         menu.addSeparator()
         menu.addAction("What's New in ATK {}".format(VERSION), _show_whats_new)
         menu.addAction("About Animation Tool Kit", self._show_about)
         menu.exec(btn.mapToGlobal(pos))
+
+    def _add_workspaces_menu(self, menu):
+        """Workspaces submenu: switch to any saved workspace in one click."""
+        try:
+            from . import atk_workspace_ui
+            store = atk_workspace_ui.load_store()
+        except Exception:
+            return None
+        sub = menu.addMenu("Workspaces")
+        sub.setStyleSheet(_MENU_STYLE)
+        group = QtGui.QActionGroup(sub) if hasattr(QtGui, "QActionGroup") \
+            else QtWidgets.QActionGroup(sub)
+        reg, order = atk_loader.TOOL_REGISTRY, atk_loader.GROUP_ORDER
+        for name in atk_workspace.names(store):
+            act = sub.addAction(atk_workspace.display_name(store, name, reg, order))
+            act.setCheckable(True)
+            act.setChecked(name == store["active"])
+            group.addAction(act)
+            act.triggered.connect(lambda checked=False, n=name: QtCore.QTimer.singleShot(
+                0, lambda: _switch_workspace(n)))
+        sub.addSeparator()
+        sub.addAction("Workspace Window...", _open_workspace)
+        return sub
 
     def _add_layout_menu(self, menu):
         """Layout submenu: quick preset and expert switches."""
@@ -2170,6 +2439,7 @@ class ATKToolbarWidget(QtWidgets.QWidget):
         else:
             _resize_to_fit()
             QtCore.QTimer.singleShot(50, _remove_min_max_buttons)
+            _schedule_fit_check()
 
 
 class _InbetweenerToolbarSlider(QtWidgets.QFrame):
@@ -2882,7 +3152,7 @@ def show():
     # viewport edges need a vertical strip, the timeline/shelf positions a
     # horizontal one.
     dock_pos = _get_dock_position()
-    orient = "vertical" if dock_pos in ("left", "right") else "horizontal"
+    orient = atk_workspace.dock_orientation(dock_pos)
     cmds.optionVar(sv=(_OPT_ORIENTATION, orient))
 
     if orient == "vertical":
@@ -2927,7 +3197,7 @@ def show():
     # window (those areas do not host UI-element toolbars, so
     # actLikeMayaUIElement must stay off there); they also get Maya's
     # native drag tab.
-    if dock_pos in ("above_timeline", "below_shelf"):
+    if dock_pos in _UI_ELEMENT_DOCKS:
         dock_kw["actLikeMayaUIElement"] = True
 
     # Fix the strip's thin axis so Maya docks it as a slim bar hugging its
@@ -2937,36 +3207,7 @@ def show():
     else:
         dock_kw["heightProperty"] = "fixed"
 
-    # Candidate dock targets, tried in order until one succeeds.
-    candidates = []
-    if dock_pos == "above_timeline":
-        # A hidden Time Slider has no toolbar to dock against, which dropped
-        # the bar to the very bottom of Maya (under the Help Line).  Bring the
-        # Time Slider back first, then fall back to the Range Slider.
-        _ensure_ui_component_visible("Time Slider")
-        _warn_if_time_slider_damaged()
-        anchor = _ui_component_anchor("Time Slider")
-        if anchor:
-            candidates.append({"dockToControl": (anchor, "top")})
-        anchor = _ui_component_anchor("Range Slider")
-        if anchor:
-            candidates.append({"dockToControl": (anchor, "top")})
-    elif dock_pos == "below_shelf":
-        anchor = _ui_component_anchor("Shelf")
-        if anchor:
-            candidates.append({"dockToControl": (anchor, "bottom")})
-
-    # dockToMainWindow only accepts the "left", "right" and "bottom" areas.
-    if dock_pos == "left":
-        candidates.append({"dockToMainWindow": ("left", True)})
-    elif dock_pos == "right":
-        candidates.append({"dockToMainWindow": ("right", True)})
-    else:
-        # Bottom-edge fallback.  For "below_shelf" this only applies when the
-        # Shelf toolbar could not be resolved — there is no "top" dock area.
-        candidates.append({"dockToMainWindow": ("bottom", False)})
-
-    candidates.append({})   # last resort: create the control floating
+    candidates = _dock_candidates(dock_pos)
 
     # floatingChangeCommand is only available in Maya 2024+.  If the flag is
     # not recognised we fall back without it — the toolbar still works, it just
@@ -2986,7 +3227,7 @@ def show():
                 cmds.workspaceControl(WORKSPACE_NAME, **kw)
             created = True
             break
-        except RuntimeError:
+        except (RuntimeError, TypeError):
             # Dock target rejected — drop any partially created control and
             # retry with the next candidate.
             try:
@@ -3008,6 +3249,56 @@ def show():
     QtCore.QTimer.singleShot(200, _remove_min_max_buttons)
 
 
+def _dock_candidates(dock_pos):
+    """workspaceControl dock arguments for ``dock_pos``, best first.
+
+    Every list ends with a bottom-edge dock and then a floating control, so
+    the toolbar always appears somewhere.
+    """
+    candidates = []
+    if dock_pos == "floating":
+        return [{"floating": True}, {}]
+
+    if dock_pos in _VIEWPORT_FALLBACK:
+        # Above / below the viewport: dock against Maya's MainPane.
+        try:
+            if cmds.workspaceControl("MainPane", exists=True):
+                side = "top" if dock_pos == "above_viewport" else "bottom"
+                candidates.append({"dockToControl": ("MainPane", side)})
+        except Exception:
+            pass
+        dock_pos = _VIEWPORT_FALLBACK[dock_pos]
+
+    if dock_pos in ("above_timeline", "below_timeline"):
+        # A hidden Time Slider has no toolbar to dock against, which dropped
+        # the bar to the very bottom of Maya (under the Help Line).  Bring the
+        # Time Slider back first, then fall back to the Range Slider.
+        _ensure_ui_component_visible("Time Slider")
+        _warn_if_time_slider_damaged()
+    if dock_pos in _UI_ELEMENT_DOCKS:
+        component, side = _UI_ELEMENT_DOCKS[dock_pos]
+        anchor = _ui_component_anchor(component)
+        if anchor:
+            candidates.append({"dockToControl": (anchor, side)})
+        if component == "Time Slider":
+            anchor = _ui_component_anchor("Range Slider")
+            if anchor:
+                candidates.append({"dockToControl": (anchor, "top")})
+
+    # dockToMainWindow only accepts the "left", "right" and "bottom" areas.
+    if dock_pos == "left":
+        candidates.append({"dockToMainWindow": ("left", True)})
+    elif dock_pos == "right":
+        candidates.append({"dockToMainWindow": ("right", True)})
+    else:
+        # Bottom-edge fallback when the toolbar beside the chosen position
+        # could not be resolved — there is no "top" dock area.
+        candidates.append({"dockToMainWindow": ("bottom", False)})
+
+    candidates.append({})   # last resort: create the control floating
+    return candidates
+
+
 def rebuild_current():
     """Rebuild the toolbar widget in place.
 
@@ -3016,6 +3307,9 @@ def rebuild_current():
     still points at) — it falls back to repopulating the current control.
     """
     global _toolbar_widget
+    # Whatever happens below, check the bar's size once it has settled: a
+    # failed or half-done rebuild must not leave the bar at its old height.
+    _schedule_fit_check()
     if _toolbar_widget is not None:
         try:
             _toolbar_widget.rebuild()

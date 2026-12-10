@@ -391,6 +391,65 @@ def make_more_icon(size=32):
     return QtGui.QIcon(pixmap)
 
 
+# Bands of the little Maya window drawn by make_dock_icon, as fractions of
+# the icon height: (top, height).
+_DOCK_BANDS = {
+    "status_line": (0.14, 0.07),
+    "shelf":       (0.25, 0.09),
+    "viewport":    (0.38, 0.34),
+    "timeline":    (0.78, 0.07),
+}
+
+
+def make_dock_icon(position, size=32):
+    """Where the toolbar docks: a small Maya window with the bar in it.
+
+    ``position`` is one of ``atk_workspace.DOCK_POSITIONS``.  The Maya
+    parts are grey bands (the one the bar docks against is lighter) and
+    the toolbar is a bright strip beside it.
+    """
+    pixmap, painter = _begin_pixmap(size)
+    s = float(size)
+    m = s * 0.06
+    frame = QtCore.QRectF(m, m * 1.4, s - 2 * m, s - 2.8 * m)
+    painter.setPen(QtGui.QPen(_BORDER_COLOR, max(1.0, s * 0.03)))
+    painter.setBrush(_BG_COLOR)
+    painter.drawRoundedRect(frame, s * 0.06, s * 0.06)
+
+    anchor = position.replace("above_", "").replace("below_", "")
+    if position in ("left", "right"):
+        anchor = "viewport"
+    inner_l, inner_w = frame.left() + s * 0.06, frame.width() - s * 0.12
+    painter.setPen(QtCore.Qt.NoPen)
+    for band, (top, height) in _DOCK_BANDS.items():
+        lit = band == anchor and position != "floating"
+        painter.setBrush(QtGui.QColor("#8a8a8a" if lit else "#4a4a4a"))
+        painter.drawRect(QtCore.QRectF(inner_l, s * top, inner_w, s * height))
+
+    bar = QtGui.QColor("#4FC3F7")
+    thick = s * 0.07
+    if position == "floating":
+        rect = QtCore.QRectF(s * 0.30, s * 0.47, s * 0.48, thick * 1.3)
+        painter.setBrush(QtGui.QColor(0, 0, 0, 120))
+        painter.drawRect(rect.translated(s * 0.03, s * 0.03))
+    elif position in ("left", "right"):
+        top, height = _DOCK_BANDS["viewport"]
+        x = inner_l if position == "left" else inner_l + inner_w - thick
+        rect = QtCore.QRectF(x, s * top, thick, s * height)
+    else:
+        top, height = _DOCK_BANDS.get(anchor, _DOCK_BANDS["timeline"])
+        if position.startswith("above_"):
+            y = s * top - thick * 0.6 if anchor != "viewport" else s * top
+        else:
+            y = s * (top + height) - thick * 0.4 if anchor != "viewport" \
+                else s * (top + height) - thick
+        rect = QtCore.QRectF(inner_l, y, inner_w, thick)
+    painter.setBrush(bar)
+    painter.drawRect(rect)
+    painter.end()
+    return QtGui.QIcon(pixmap)
+
+
 def _begin_pixmap(size):
     pixmap = QtGui.QPixmap(size, size)
     pixmap.fill(QtCore.Qt.transparent)
