@@ -53,9 +53,7 @@ class TickTests(unittest.TestCase):
 
     def test_breakdown_and_single_undo_chunk(self):
         self.controller.apply("Current frame", kind="Breakdown")
-        edits = [c for c in self.cmds.keyframe.call_args_list if c.kwargs.get("edit")]
-        self.assertEqual(len(edits), 2)
-        self.assertTrue(all(c.kwargs["breakdown"] for c in edits))
+        self.assertTrue(all(c.kwargs.get("q") for c in self.cmds.keyframe.call_args_list))
         self.assertEqual(self.cmds.undoInfo.call_count, 2)
         marks = self.controller.store.write.call_args.args[0]
         self.assertEqual(len(marks), 2)
@@ -71,22 +69,39 @@ class TickTests(unittest.TestCase):
         self.assertNotIn(identity, self.controller.store.write.call_args.args[0])
         self.assertFalse(any(c.kwargs.get("edit") for c in self.cmds.keyframe.call_args_list))
 
+    def test_clear_unmarked_has_no_undo_or_write(self):
+        self.assertEqual(self.controller.apply("Current frame", clear=True), 0)
+        self.cmds.undoInfo.assert_not_called()
+        self.controller.store.write.assert_not_called()
+
+    def test_failed_write_leaves_animation_untouched(self):
+        self.controller.store.write.side_effect = RuntimeError("storage failed")
+        with self.assertRaises(RuntimeError):
+            self.controller.apply("Current frame", kind="Secondary Breakdown")
+        self.assertTrue(all(c.kwargs.get("q") for c in self.cmds.keyframe.call_args_list))
+        self.cmds.undoInfo.assert_called_with(closeChunk=True)
+
+    def test_annotation_only_and_custom_palette(self):
+        self.controller.apply("Auto", kind="Secondary Breakdown")
+        marks = self.controller.store.write.call_args.args[0]
+        self.assertEqual(len(marks), 4)
+        self.assertFalse(any(c.kwargs.get("edit") for c in self.cmds.keyframe.call_args_list))
+        for _, color in ticks.PALETTE:
+            marks["a@1"] = {"kind": "Secondary Breakdown", "color": color}
+            self.assertEqual(ticks.decode(json.dumps({"version": 1, "marks": marks})), marks)
+
     def test_empty_scope_never_writes(self):
         self.cmds.currentTime.return_value = 100
         self.assertEqual(self.controller.apply("Current frame", kind="Key"), 0)
         self.controller.store.write.assert_not_called()
         self.cmds.undoInfo.assert_not_called()
 
-    def test_failed_edit_always_closes_chunk(self):
-        def fail(curve, **flags):
-            if flags.get("edit"):
-                raise RuntimeError("Locked curve")
-            return [10]
-        self.cmds.keyframe.side_effect = fail
-        with self.assertRaises(RuntimeError):
-            self.controller.apply("Current frame", kind="Key")
-        self.assertEqual(self.cmds.undoInfo.call_args.kwargs, {"closeChunk": True})
-        self.controller.store.write.assert_not_called()
+    def test_all_classifications_are_visual_only(self):
+        for kind in ticks.TYPES:
+            self.controller.apply("Current frame", kind=kind)
+        for call in self.cmds.keyframe.call_args_list:
+            self.assertTrue(call.kwargs.get("q"))
+            self.assertNotIn("breakdown", call.kwargs)
 
     def test_corrupt_store_rejected_before_mutation(self):
         self.controller.store.read.side_effect = ValueError("invalid")
@@ -223,6 +238,13 @@ class TickTests(unittest.TestCase):
 
 
 class TrackingTests(unittest.TestCase):
+    def test_large_overlapping_batch(self):
+        times = {"curve": {str(i) for i in range(8000)}}
+        events = [("move", "curve", str(i), str(i + 1)) for i in range(8000)]
+        result = tracking.follow_edits({"curve@0": "K", "curve@7999": "SB"}, events, {}, times)
+        self.assertEqual(result, {"curve@1": "K", "curve@8000": "SB"})
+        self.assertEqual(len(times["curve"]), 8000)
+
     def test_overlapping_group_moves_keep_distinct_labels(self):
         marks = {"c@5": "red", "c@10": "blue"}
         times = {"c": {"5", "10"}}

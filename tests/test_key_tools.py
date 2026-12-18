@@ -197,6 +197,22 @@ class RemovableFramesTests(unittest.TestCase):
         self.scene = FakeScene()
         self.tool = load_tool(FRAMES, self.scene)
 
+    def test_spacing_rejects_crossing_a_skipped_key(self):
+        with self.assertRaises(ValueError):
+            self.tool._spacing_runs([1, 4, 8], {1, 8}, 3)
+
+    def test_spacing_preserves_unselected_gaps_and_groups_the_tail(self):
+        self.assertEqual(self.tool._spacing_runs([1, 5, 6, 10, 15], {1, 5, 10}, 3),
+                         [(1, 2, -1), (3, 4, -3)])
+        self.assertEqual(self.tool._spacing_runs([1, 2, 3, 5], {1, 2, 3}, 2),
+                         [(2, 3, 2), (1, 1, 1)])
+
+    def test_large_spacing_moves_each_index_once(self):
+        times = list(range(8001))
+        runs = self.tool._spacing_runs(times, set(times), 2)
+        self.assertEqual(sum(end - start + 1 for start, end, delta in runs), 8000)
+        self.assertEqual(runs[0], (8000, 8000, 8000))
+
     def test_limit_is_the_smallest_gap_across_curves(self):
         s = self.scene
         a = s.add_curve("a", "translateX", {1: 0, 10: 1})     # 8 blank frames

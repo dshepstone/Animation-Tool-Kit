@@ -3,6 +3,7 @@ import os
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 import sys
 import tempfile
+from unittest.mock import patch
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] /
@@ -42,14 +43,21 @@ def main():
                          lambda frame: om.MTime(frame, om.MTime.uiUnit()).asUnits(om.MTime.kSeconds))
     curve = c.curves()[0]
     assert c.apply("Current frame", kind="Breakdown") == 1
-    assert cmds.keyframe(curve, q=True, time=(5, 5), breakdown=True) == [5.0]
+    assert not cmds.keyframe(curve, q=True, breakdown=True)
+    assert c.store.read()[c.identity(curve, 5)]["kind"] == "Breakdown"
     assert len(c.store.read()) == 1
     cmds.undo()
     assert c.store.read() == {}
     assert not cmds.keyframe(curve, q=True, time=(5, 5), breakdown=True)
     cmds.redo()
     assert len(c.store.read()) == 1
-    assert c.apply("Highlighted range", kind="Extreme") == 3
+    # Mix one animator-created native breakdown with ordinary keys.
+    cmds.keyframe(curve, edit=True, time=(10.5, 10.5), breakdown=True)
+    for kind in ("Breakdown", "Secondary Breakdown", "Key", "Inbetween", "Extreme"):
+        assert c.apply("Highlighted range", kind=kind) == 3
+        assert cmds.keyframe(curve, q=True, breakdown=True) == [10.5]
+        assert cmds.keyframe(curve, q=True, timeChange=True) == [1, 5, 10.5, 12]
+        assert all(mark["kind"] == kind for mark in c.store.read().values())
     c.apply("Current frame", color="#60a5fa")
     identity = c.identity(curve, 5)
     assert c.store.read()[identity] == {"kind": "Extreme", "color": "#60a5fa"}
@@ -71,7 +79,7 @@ def main():
     assert identity not in c.store.read()
     cmds.undo()
     assert identity in c.store.read()
-    print("PASS: real Maya breakdown, undo/redo, subframes, save/reopen, FPS, clear")
+    print("PASS: visual labels preserve native breakdowns and regular keys, undo/redo, subframes, save/reopen, FPS, clear")
 
     TickBar, QtWidgets, shiboken = ticks._ui_classes()
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
@@ -107,6 +115,11 @@ def main():
     app.processEvents()
     assert c.store.read()[identity]["kind"] == "Key"
     assert bar.overlay.marks
+    with patch.object(c, "visible_marks", side_effect=RuntimeError("temporary failure")):
+        bar.refresh()
+        assert not bar.overlay.marks
+    bar.refresh()
+    assert bar.overlay.marks
     image = bar.overlay.grab().toImage()
     tick_x = round(ticks.frame_x(5, 1, 24, bar.overlay.width()))
     assert image.pixelColor(tick_x, 20).name() == "#ef6464"
@@ -125,6 +138,21 @@ def main():
         assert bar.grab().save(sys.argv[1])
     ticks._window = bar
     tracker = ticks.start_tracking()
+    modal = QtWidgets.QDialog(parent)
+    modal.setModal(True)
+    modal.show()
+    app.processEvents()
+    with patch.object(c, "visible_marks") as scan:
+        bar._polls = 10
+        bar.poll()
+        scan.assert_not_called()
+        modal.close()
+        app.processEvents()
+        with patch.object(tracker, "suspended", True):
+            bar.poll()
+            scan.assert_not_called()
+    bar.poll()
+    assert bar._polls == 0
     before_marks = c.store.read()
     ticks.hide_marks()
     assert bar.overlay.isHidden() and not bar.show_marks_checkbox.isChecked()
@@ -139,17 +167,30 @@ def main():
     assert bar.overlay.isHidden()
     bar.show_marks_checkbox.setChecked(True)
     assert not bar.overlay.isHidden()
-    next(b for b in bar.findChildren(QtWidgets.QPushButton) if b.text() == "Clear All Marks").click()
+    with patch.object(ticks, "_confirm_clear", return_value=True):
+        next(b for b in bar.findChildren(QtWidgets.QPushButton) if b.text() == "Clear All Marks").click()
     assert c.store.read() == {} and bar.overlay.marks == {}
     cmds.undo()
     bar.refresh()
     assert 6 in bar.overlay.marks
+    before_close = c.store.read()
     bar.close()
-    assert not bar.timer.isActive()
     app.processEvents()
-    print("PASS: real Qt click, overlay paint, resize, close and timer cleanup")
+    assert not bar.isVisible() and bar.overlay.isVisible()
+    assert ticks._active_window() is bar and c.store.read() == before_close
+    cmds.keyframe(curve, edit=True, time=(6, 6), timeChange=7)
+    tracker.flush()
+    bar.poll()
+    assert 7 in bar.overlay.marks and 6 not in bar.overlay.marks
+    x = round(ticks.frame_x(7, 1, 24, bar.overlay.width()))
+    assert bar.overlay.grab().toImage().pixelColor(x, 20).name() == "#ef6464"
+    assert ticks.clear_all_marks() > 0
+    assert not bar.overlay.marks and not bar.isVisible()
+    ticks._close_window()
+    assert not bar.timer.isActive() and not bar.overlay.isVisible()
+    app.processEvents()
+    print("PASS: colours persist and move after close, clear works, shutdown stops refresh")
 
-    from unittest.mock import patch
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
     from atk_toolbar import atk_toolbar as toolbar
     tool = next(t for t in toolbar.atk_loader.TOOL_REGISTRY if t["id"] == "timeline_ticks")
@@ -175,7 +216,7 @@ def main():
         assert arrow.popupMode() == QtWidgets.QToolButton.InstantPopup
         actions = {a.text(): a for a in arrow.menu().actions()}
         for label in ("Colour Yellow", "Colour Red", "Colour Blue", "Mark as Key", "Mark as Extreme",
-                      "Mark as Breakdown", "Mark as Inbetween", "Clear Tick Annotations",
+                      "Mark as Breakdown", "Mark as Secondary Breakdown", "Colour Cyan", "Mark as Inbetween", "Clear Tick Annotations",
                       "Clear All Marks", "Hide Coloured Marks", "Show Coloured Marks"):
             assert label in actions
         actions["Colour Blue"].trigger()

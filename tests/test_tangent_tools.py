@@ -16,6 +16,8 @@ class TangentScene(FakeScene):
         super(TangentScene, self).__init__()
         self.range = None            # (start, exclusive_end) or None
         self.slider_curves = None    # None: every curve on the selection
+        self.locked = True
+        self.calls = 0
         self.edits = []              # (curve, time, flags)
 
     def timeControl(self, slider, **kwargs):
@@ -30,15 +32,23 @@ class TangentScene(FakeScene):
             return [c for node in self.selection for c in self.curves_of(node)]
         return None
 
-    def keyTangent(self, curve, **kwargs):
-        if kwargs.get("edit"):
+    def keyTangent(self, curve=None, **kwargs):
+        if kwargs.get("query") and kwargs.get("lock"):
             start, end = kwargs["time"]
-            flags = {k: v for k, v in kwargs.items() if k.endswith("TangentType")}
-            for t in self.times(curve):
-                if start <= t <= end:
-                    self.edits.append((curve, t, flags))
-            return None
-        return super(TangentScene, self).keyTangent(curve, **kwargs)
+            return [self.locked for t in self.times(curve) if start <= t <= end]
+        if not kwargs.get("edit"):
+            return super(TangentScene, self).keyTangent(curve, **kwargs)
+        self.calls += 1
+        flags = {k: v for k, v in kwargs.items() if k.endswith("TangentType")}
+        if kwargs.get("animation") == "keys":
+            for name, times in self.selected_keys.items():
+                self.edits.extend((name, t, flags) for t in times)
+        else:
+            start, end = kwargs["time"]
+            if "lock" in kwargs:
+                self.locked = kwargs["lock"]
+            for name in ([curve] if isinstance(curve, str) else curve):
+                self.edits.extend((name, t, flags) for t in self.times(name) if start <= t <= end)
 
 
 class SetTangentTypeTests(unittest.TestCase):
@@ -101,6 +111,25 @@ class SetTangentTypeTests(unittest.TestCase):
         self.scene.range = (20.0, 21.0)
         self.core.set_tangent_type("linear")
         self.assertEqual(self.edited(), [(self.tx, 20.0), (self.ty, 20.0)])
+
+    def test_large_range_uses_one_edit_per_action(self):
+        keys = {float(i): i for i in range(4001)}
+        self.scene.slider_curves = [self.scene.add_curve("rig", "tx", keys)]
+        self.scene.range = (0, 4000)
+        for action in (lambda: self.core.set_tangent_type("linear"), self.core.bounce_tangent,
+                       self.core.break_tangents, self.core.unify_tangents):
+            self.scene.calls = 0
+            self.assertEqual(action(), 4000)
+            self.assertEqual(self.scene.calls, 1)
+
+    def test_failed_batch_warns_and_closes_undo_chunk(self):
+        def fail(*args, **kwargs):
+            raise RuntimeError("locked")
+        self.core.cmds.keyTangent = fail
+        self.scene.range = (1, 20)
+        self.assertEqual(self.core.bounce_tangent(), 0)
+        self.assertIn("locked", self.scene.warnings[-1])
+        self.assertEqual(self.scene.undo_depth, 0)
 
     def test_change_is_one_undo_chunk(self):
         self.scene.range = (1.0, 21.0)

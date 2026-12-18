@@ -2,25 +2,10 @@
 
 Animation Tool Kit (ATK) Toolbar is a dockable Maya toolbar that installs and launches a curated set of animation, rigging, viewport, and pipeline tools.
 
-Version **1.1.40** adds the **Workspace** window: save toolbar set-ups as
-named workspaces (Full, Compact, Minimal or your own), dock the bar above or
-below the Time Slider, shelf, status line or viewport, or float it, and pick
-the alignment, rows, icon size and which groups, tools and buttons show. The
-Full layout now uses two rows, and the bar grows or shrinks to fit its rows
-and icon size. **Temp Pivot** is rebuilt: a temporary pivot handle the
-selection turns around, with nothing left in the scene. 1.1.39 added **ATK
-Search** (run any ATK tool or action by name, with hotkeys and shelf
-buttons) and Mirror Pose's **Blend to Mirror**. 1.1.38 fixed the
-Arc Tracer window's close button. 1.1.37 added, in **Temp Controls**, an **Object** space plus
-**Grab** and **Release** to change a temp control's space mid-shot (a hand
-picking up a prop and putting it down), redesigned **Tangent Tools** (with
-Break, Unify and Unify to Default), **Inbetweener** and **Arc Tracer**
-windows, and an Arc Tracer trail list to show, hide or delete single
-trails. It keeps everything from 1.1.36:
-Temp Controls, Key Edit, Tumble Around Selection, the Bounce, Flow and Cycle
-Match tangents, Pull / Push, the Reset Tool's All Channels and Whole
-Character, and the collapsible, pinnable toolbar.
-See [release notes](Animation_Tool_Kit_v1.1.40_Release_Notes.md).
+Version **1.1.41** speeds up tangent edits and retiming on large selections.
+Timeline Ticks adds Secondary Breakdown and eight colours. Labels stay visible
+when you close the window and leave Maya's native key types unchanged.
+See the [release notes](Animation_Tool_Kit_v1.1.41_Release_Notes.md).
 
 For an existing video, use **Output → Destination → Force overwrite existing
 output**, or choose a different filename. Failed encoding preserves the old video.
@@ -86,11 +71,17 @@ If that file is missing, it falls back to:
 
 ## Notes
 
-- **Timeline Ticks** provides a compact Key / Extreme / Breakdown / Inbetween
-  window, plus a single-slot yellow/red/blue palette and menu on the main ATK
-  toolbar. Labels follow key moves and deletions, including Add/Remove Frames
-  and Undo/Redo while tracking is active. The window also includes green. Install using
-  the usual ATK installer, then launch it from the timing group. See its
+- **Tangent Tools** batches large timeline and Graph Editor selections.
+  Flow loads the bundled Python command `atk_flow_command.py` on demand for
+  large edits with many distinct angles. If Maya cannot load it, Flow uses
+  standard commands, which can take longer. The scene uses ordinary Maya curves.
+  Weighted tangent changes undo together across the affected curves.
+
+- **Timeline Ticks** offers eight colours and five visual labels, including
+  Breakdown and Secondary Breakdown. Labels leave Maya key types unchanged.
+  Closing the window keeps the marks visible. They follow key moves, deletions
+  and undo while tracking is active. Open the window from the palette menu
+  in the timing group. See its
   [usage and limitations](animation%20tool%20kit%20scripts/Timeline_Ticks_1_0_0/README.md).
 
 - **Key Cleanup** removes redundant keys, static channels, sub-frame keys and

@@ -1,6 +1,6 @@
-# Timeline Ticks 1.0.0
+# Timeline Ticks 1.1.2
 
-A compact Maya tool with coloured tick overlays and K / E / B / I
+A compact Maya tool with coloured tick overlays and K / E / B / SB / I
 labels directly on the Time Slider. Supports PySide2 and PySide6 (Maya 2022+).
 
 ## Install and launch
@@ -22,19 +22,19 @@ strips: yellow, red and blue, plus a narrow menu arrow. Click a strip to colour
 existing keys in the highlighted
 Time Slider range, or at the current frame when there is no highlighted range.
 The floating window does not need to be open. Click the arrow or right-click any
-colour strip for the same three colours, all four classifications, Clear, and
+colour strip for the eight colours, all five classifications, Clear, and
 the option to open the full tool. These quick actions always use the highlighted
 range/current frame; use the full tool for Graph Editor selected-key scope.
 
 1. Select animated controls so their keys appear on the Time Slider.
 2. Choose **Current frame**, **Highlighted range** (Shift-drag the Time Slider),
-   or **Selected keys** (Graph Editor selections on curves shown in the Time Slider).
+   **Auto** (highlight when present, otherwise the current frame), or **Selected keys** (Graph Editor selections on curves shown in the Time Slider).
 3. Click a type: **Key** (red), **Extreme** (yellow), **Breakdown** (blue),
-   or **Inbetween** (green).
-4. Click a yellow, red, blue or green swatch to override the colour while keeping
+   **Secondary Breakdown** (violet, SB), or **Inbetween** (green).
+4. Click a yellow, red, blue, green, violet, orange, cyan or pink swatch to override the colour while keeping
    the label. Unlabelled keys receive the Key label.
 5. **Clear** removes annotations in that scope. Ctrl+Z undoes an edit.
-6. **Clear All Marks** removes every annotation in the scene, including marks on
+6. **Clear All Marks** asks for confirmation in interactive Maya and removes every annotation in the scene, including marks on
    unselected controls and outside the visible range. Keyframes and native
    breakdown flags stay unchanged. Ctrl+Z restores the removed annotations.
 7. Uncheck **Show coloured marks** to hide the overlay without removing data or
@@ -43,9 +43,13 @@ range/current frame; use the full tool for Graph Editor selected-key scope.
    **Clear All Marks**. Visibility is a session display setting.
 
 Only existing keys on the Time Slider's displayed curves are affected. No
-keys or poses are created. Breakdown sets Maya's actual native breakdown flag;
-the other type buttons clear it. Swatches and Clear preserve native breakdown
-state. Extreme and Inbetween are annotations rather than additional Maya key types.
+keys or poses are created. All classifications, including **Breakdown** and
+**Secondary Breakdown**, are visual labels. Regular keys remain regular and
+existing Maya breakdowns keep their native status. This also applies to toolbar
+actions. Earlier versions may have set native flags, which remain untouched.
+Right-click **Show coloured marks** to inspect the current frame.
+Older versions cannot read the new colours or SB. Update all collaborators
+before using them in shared scenes.
 
 ## Persistence and limits
 
@@ -54,11 +58,14 @@ state. Extreme and Inbetween are annotations rather than additional Maya key typ
 - Colours use a transparent, mouse-pass-through overlay.
   Quick toolbar actions also activate the overlay without opening the floating
   bar. Scrubbing and selecting remain available. Maya's global tick preferences are
-  unchanged. Closing the window removes the overlay and stops its drawing timer;
-  key tracking continues until the tool service is shut down or Maya closes.
+  unchanged. Closing the window leaves the colours and labels visible. They
+  follow key edits while the window is closed. Use **Clear** or **Clear All Marks**
+  to remove annotations, or **Hide Coloured Marks** to hide them temporarily.
 - The tracking service starts when ATK builds its toolbar or when the standalone
   tool opens. It follows exact Maya keyframe edit callbacks on all annotated
-  curves, including unselected controls and animation layers. Dragging keys,
+  curves, including unselected controls and animation layers. The key callback
+  is registered only when marks or deletion history require it. Overlay polling
+  pauses during modal dialogs and scene loading. Dragging keys,
   relative shifts, scaling, subframe moves and ATK Add/Remove Frames move labels
   with those keys. Value/tangent edits leave their labels unchanged.
 - Deleting a key removes its stored annotation; deleting its animation curve
@@ -81,10 +88,13 @@ state. Extreme and Inbetween are annotations rather than additional Maya key typ
   the standard Time Slider's end gutters accounted for. If channels at one
   time have different annotations, vertical colour segments on that same tick
   and a **+** indicate the mixed classification.
-- Referenced/locked curves may reject native breakdown changes. Maya reports
-  the error in the Script Editor; Undo can reverse any partial edit.
-- Importing multiple scenes with annotation stores requires manually resolving
-  duplicate stores; the tool refuses to guess which store to overwrite.
+- Locked annotation storage blocks changes to labels.
+- For duplicate local stores after import, run `timeline_ticks.merge_stores()`
+  to inspect counts. Verify the imported curve UUIDs still match the scene.
+  Run `timeline_ticks.merge_stores(apply=True)` to combine compatible stores
+  in one undo step. Extra nodes retain their data under `atkTimelineTicksBackup`.
+  Conflicting labels, locked or referenced stores and existing backup attribute
+  collisions block the merge. The command does not remap UUIDs.
 - Overlay alignment and coexistence with custom Maya Time Slider replacements
   require visual checking in your Maya version. Custom slider replacements
   may use different end gutters.

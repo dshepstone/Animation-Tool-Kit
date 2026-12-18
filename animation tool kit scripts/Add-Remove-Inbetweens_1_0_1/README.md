@@ -1,8 +1,8 @@
-## Add/Remove Inbetweens Tool
+## Add/Remove Inbetweens Tool 1.0.4
 
 **Created by David Shepstone**
 
-This repository contains a Maya Python utility that helps animators quickly add or remove inbetween frames to retime their animation without destroying spacing. The UI is implemented with PySide2/PySide6 so it runs on Maya 2020 through 2026.
+This repository contains a Maya Python utility that helps animators quickly add or remove inbetween frames to retime their animation without destroying spacing. The UI is implemented with PySide2/PySide6 so it runs on Maya 2020 through 2027.
 
 ### Key Features
 
@@ -59,9 +59,13 @@ The tool provides several ways to manipulate animation timing:
 
 **Insert/Remove Frames:**
 1. In the **Scope** card, click **Selected** or **All Keyed** to define the retiming scope.
-2. Leave **Use Time Range (ripple)** off to affect keys at and after the current time, or enable it to operate on the highlighted time slider range (or playback range) with ripple adjustments to later keys.
+2. Leave **Use Time Range (ripple)** off to affect keys starting one frame after the current time, or enable it to operate on the highlighted time slider range (or playback range) with ripple adjustments to later keys.
 3. Set the number of **Frames** in the spin box.
 4. Press **▲ Insert** to push keys forward or **▼ Remove** to pull keys backward.
+
+A range shift moves every key from the start of the range onwards exactly once,
+including keys that cross the end of the range. Locked animation curves and driven
+keys are excluded. Remove stops before the smallest available gap closes.
 
 **Key Spacing (Ripple):**
 1. Select keyframes in Maya's time slider (highlight the frames you want to re-space).
@@ -69,7 +73,13 @@ The tool provides several ways to manipulate animation timing:
    - `0` = keys on consecutive frames (ones)
    - `2` = every other frame (interval of 2)
    - `n` = interval of `n` frames between keys
-3. Click **Apply** to redistribute the selected keys; later keys on those curves ripple to preserve timing.
+3. Click **Apply** to redistribute the selected keys. Later keys on those curves ripple to preserve timing.
+
+Spacing uses the selected objects and either the highlighted range (including
+subframes before the exclusive end) or selected Graph Editor keys. Intervening
+keys follow the preceding selected key. If the requested spacing would make them
+collide or cross, select the intervening keys or increase the interval. Curves
+with identical moves are processed together. Ctrl+Z reverses the operation.
 
 **Docking & Help:**
 - Drag the panel's title bar onto any Maya dock area to dock or tab it.

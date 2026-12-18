@@ -10,7 +10,8 @@ menu bar exposing an HTML-based Help/How To window.
 from __future__ import annotations
 
 import math
-from typing import Any, Dict, List, Optional, Sequence, Set, Tuple, Type, TypeVar
+from bisect import bisect_left
+from typing import Any, List, Optional, Sequence, Tuple, Type, TypeVar
 
 from maya import cmds, mel  # type: ignore[import-not-found]  # pylint: disable=import-error
 from maya import OpenMayaUI as omui  # type: ignore[import-not-found]  # pylint: disable=import-error
@@ -82,10 +83,6 @@ ANIM_CURVE_TYPES = (
     "animCurveTA",
     "animCurveTT",
     "animCurveTU",
-    "animCurveML",
-    "animCurveMA",
-    "animCurveMT",
-    "animCurveMU",
 )
 
 
@@ -152,16 +149,16 @@ def _gather_anim_curves_selected() -> List[str]:
     if not selection:
         return []
 
-    curves: List[str] = []
+    curves = {}
     for node in selection:
         try:
             names = cmds.keyframe(node, query=True, name=True) or []
         except RuntimeError:
             names = []
         for curve in names:
-            if curve and curve not in curves:
-                curves.append(curve)
-    return curves
+            if curve and curve not in curves and cmds.nodeType(curve) in ANIM_CURVE_TYPES:
+                curves[curve] = None
+    return list(curves)
 
 
 def _gather_anim_curves_scene() -> List[str]:
@@ -238,42 +235,7 @@ def _time_slider_range() -> Optional[Tuple[float, float]]:
     start, end = range_values
     if start > end:
         start, end = end, start
-    # ``rangeArray`` reports the frame *after* the highlight as its end, so a
-    # key sitting one frame past the selection used to be re-spaced as well.
-    if end - start >= 1:
-        end -= 1
-    return start, end
-
-
-def _selected_key_times() -> List[float]:
-    try:
-        values = cmds.keyframe(query=True, selected=True, timeChange=True) or []
-    except RuntimeError:
-        return []
-    return [float(value) for value in values]
-
-
-def _as_time_set(times: Sequence[float]) -> Set[float]:
-    return {round(time, 6) for time in times}
-
-
-def _has_keys_in_range(curves: Sequence[str], start: float, end: float) -> bool:
-    for curve in curves:
-        try:
-            keys = cmds.keyframe(curve, query=True, time=(start, end)) or []
-        except RuntimeError:
-            continue
-        if keys:
-            return True
-    return False
-
-
-def _mel_shift(curves: Sequence[str], start: float, end: Optional[float], delta: int) -> None:
-    time_range = f"{start}:{end}" if end is not None else f"{start}:"
-    curve_args = " ".join(f"\"{curve}\"" for curve in curves)
-    mel.eval(
-        f"keyframe -edit -relative -timeChange {delta} -time \"{time_range}\" -option over {curve_args};"
-    )
+    return start, end  # Exclusive upper bound, including fractional keys.
 
 
 def _editable_curves(curves: Sequence[str]) -> List[str]:
@@ -283,8 +245,8 @@ def _editable_curves(curves: Sequence[str]) -> List[str]:
         try:
             if cmds.lockNode(curve, query=True, lock=True)[0]:
                 continue
-        except Exception:
-            pass
+        except RuntimeError:
+            continue
         editable.append(curve)
     return editable
 
@@ -300,16 +262,13 @@ def removable_frames(curves: Sequence[str], start: float) -> Optional[int]:
     """
     limit: Optional[int] = None
     for curve in curves:
-        try:
-            times = cmds.keyframe(curve, query=True, timeChange=True) or []
-        except RuntimeError:
+        times = cmds.keyframe(curve, query=True, timeChange=True) or []
+        index = bisect_left(times, start)
+        if not index or index == len(times):
             continue
-        before = [t for t in times if t < start]
-        after = [t for t in times if t >= start]
-        if not before or not after:
-            continue
-        gap = int(math.floor(min(after) - max(before) - 1 + 1e-6))
-        gap = max(gap, 0)
+        gap = int(math.floor(times[index] - times[index - 1] - 1 + 1e-6))
+        if gap <= 0:
+            return 0
         if limit is None or gap < limit:
             limit = gap
     return limit
@@ -334,37 +293,54 @@ def shift_keys(curves: Sequence[str], delta: int, use_range: bool) -> int:
     if delta == 0:
         return 0
 
-    current = cmds.currentTime(query=True)
-
+    start = get_time_range(True)[0] if use_range else cmds.currentTime(query=True) + 1
     if delta < 0:
-        shift_start = get_time_range(True)[0] if use_range else current + 1
-        limit = removable_frames(curves, shift_start)
-        if limit is not None and limit < -delta:
-            delta = -limit
-            if delta == 0:
-                return 0
+        limit = removable_frames(curves, start)
+        if limit is not None:
+            delta = max(delta, -limit)
+    if not delta:
+        return 0
+    last = cmds.findKeyframe(curves, which="last", animation="objects")
+    if last is None or last < start or not cmds.keyframe(
+            curves, query=True, keyframeCount=True, time=(start, last)):
+        return 0
 
-    cmds.undoInfo(openChunk=True)
-    any_shifted = False
+    # The range and its downstream ripple have the same offset. Moving them
+    # together prevents double shifts and collisions at the range boundary.
+    cmds.undoInfo(openChunk=True, chunkName="ATK Shift Keys")
     try:
-        if use_range:
-            start, end = get_time_range(True)
-            if _has_keys_in_range(curves, start, end):
-                _mel_shift(curves, start, end, delta)
-                any_shifted = True
-            ripple_start = end + 0.001
-            if _has_keys_in_range(curves, ripple_start, 1000000):
-                _mel_shift(curves, ripple_start, None, delta)
-                any_shifted = True
-        else:
-            insert_at = current + 1
-            if _has_keys_in_range(curves, insert_at, 1000000):
-                _mel_shift(curves, insert_at, None, delta)
-                any_shifted = True
+        cmds.keyframe(curves, edit=True, relative=True, timeChange=delta,
+                      time=(start, last), option="over")
     finally:
         cmds.undoInfo(closeChunk=True)
+    return delta
 
-    return delta if any_shifted else 0
+
+def _spacing_runs(times, anchors, interval):
+    """Plan disjoint index ranges. Unselected keys follow the preceding anchor."""
+    runs = []
+    offset = 0.0
+    anchor_index = -1
+    previous = None
+    for index, old in enumerate(times):
+        if old in anchors:
+            anchor_index += 1
+            if anchor_index == 0:
+                first = old
+            offset = round(first + interval * anchor_index - old, 9)
+        new = old + offset
+        if previous is not None and new <= previous + 1e-8:
+            raise ValueError("Spacing would cross an unselected key. Select the intervening keys.")
+        previous = new
+        if offset:
+            if runs and runs[-1][2] == offset and runs[-1][1] == index - 1:
+                runs[-1] = (runs[-1][0], index, offset)
+            else:
+                runs.append((index, index, offset))
+    # Move towards free space so indices remain stable during compression
+    # and expansion, including mixed-direction retimes.
+    return ([run for run in runs if run[2] < 0] +
+            [run for run in reversed(runs) if run[2] > 0])
 
 
 def ripple_spacing_on_selected_keys(
@@ -387,71 +363,42 @@ def ripple_spacing_on_selected_keys(
         raise ValueError("Spacing amount must be zero or greater.")
 
     slider_range = _time_slider_range()
-    selection = cmds.ls(selection=True) or []
-    curve_candidates = []
-
-    for node in selection:
-        try:
-            names = cmds.keyframe(node, query=True, name=True) or []
-            curve_candidates.extend(names)
-        except RuntimeError:
+    plans = {}
+    valid = False
+    for curve in _editable_curves(_gather_anim_curves_selected()):
+        times = cmds.keyframe(curve, query=True, timeChange=True) or []
+        if slider_range:
+            anchors = {t for t in times if slider_range[0] <= t < slider_range[1]}
+        else:
+            anchors = set(cmds.keyframe(curve, query=True, selected=True, timeChange=True) or [])
+        if len(anchors) < 2:
             continue
+        valid = True
+        runs = tuple(_spacing_runs(times, anchors, max(amount, 1)))
+        if runs:
+            plans.setdefault(runs, []).append(curve)
+    if not plans:
+        return valid, False
 
-    filtered_curves = [
-        curve
-        for curve in set(curve_candidates)
-        if cmds.objExists(curve) and cmds.nodeType(curve) in ANIM_CURVE_TYPES
-    ]
-    if not filtered_curves:
-        return False, False
-
-    # Determine the interval between keys based on spacing amount
-    # spacing=0 means consecutive frames (interval=1)
-    # spacing=n (n>0) means interval=n
-    interval = max(amount, 1)
-
-    changed = False
-    cmds.undoInfo(openChunk=True)
+    completed = []
+    cmds.undoInfo(openChunk=True, chunkName="ATK Space Keys")
     try:
-        for curve in filtered_curves:
-            times = (
-                cmds.keyframe(curve, query=True, time=slider_range)
-                if slider_range
-                else cmds.keyframe(curve, query=True, selected=True)
-            )
-            if not times or len(times) < 2:
-                continue
-
-            times = sorted(set(times))
-
-            # Keep first key fixed (anchor point)
-            # For each subsequent key, calculate where it should be based on target spacing
-            previous_expected_time = times[0]
-
-            for index in range(1, len(times)):
-                current_key_time = times[index]
-                expected_time = previous_expected_time + interval
-                delta = expected_time - current_key_time
-
-                if delta != 0:
-                    # Move this key and all downstream keys by delta
-                    cmds.keyframe(
-                        curve,
-                        edit=True,
-                        time=(current_key_time, 1000000),
-                        relative=True,
-                        timeChange=delta,
-                    )
-                    changed = True
-                    # Update times list to reflect the change for subsequent iterations
-                    for j in range(index, len(times)):
-                        times[j] += delta
-
-                previous_expected_time = expected_time
+        for runs, curves in plans.items():
+            for start, end, delta in runs:
+                cmds.keyframe(curves, edit=True, index=(start, end), relative=True,
+                              timeChange=delta, option="over")
+                completed.append((curves, start, end, delta))
+    except Exception:
+        for curves, start, end, delta in reversed(completed):
+            try:
+                cmds.keyframe(curves, edit=True, index=(start, end), relative=True,
+                              timeChange=-delta, option="over")
+            except RuntimeError as exc:
+                cmds.warning(f"Could not restore key indices {start}-{end}: {exc}")
+        raise
     finally:
         cmds.undoInfo(closeChunk=True)
-
-    return True, changed
+    return True, True
 
 
 WORKSPACE_CONTROL_NAME = "InsertRemoveFramesWorkspaceControl"
@@ -476,7 +423,7 @@ QFrame#Card {
 QLabel#SectionTitle {
     font-weight: 600;
     letter-spacing: 0.3px;
-    color: palette(bright-text);
+    color: #dedede;
     padding: 0px;
 }
 QLabel#SectionHint {

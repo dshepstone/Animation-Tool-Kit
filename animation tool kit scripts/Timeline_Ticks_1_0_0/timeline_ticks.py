@@ -11,10 +11,13 @@ TYPES = {
     "Key": ("K", "#ef6464"),
     "Extreme": ("E", "#f5cf58"),
     "Breakdown": ("B", "#60a5fa"),
+    "Secondary Breakdown": ("SB", "#b896ff"),
     "Inbetween": ("I", "#78cc95"),
 }
 PALETTE = (("Yellow", "#f5cf58"), ("Red", "#ef6464"),
-           ("Blue", "#60a5fa"), ("Green", "#78cc95"))
+           ("Blue", "#60a5fa"), ("Green", "#78cc95"),
+           ("Violet", "#b896ff"), ("Orange", "#ff994d"),
+           ("Cyan", "#45e1e1"), ("Pink", "#ff85bd"))
 ATTR = "atkTimelineTicks"
 _window = None
 _tracker = None
@@ -57,24 +60,38 @@ class SceneStore:
     def __init__(self, cmds):
         self.cmds = cmds
 
+    def nodes(self):
+        return sorted(self.cmds.ls("*." + ATTR, objectsOnly=True, type="network") or [])
+
     def node(self):
-        nodes = self.cmds.ls("*." + ATTR, objectsOnly=True, type="network") or []
+        nodes = self.nodes()
         if len(nodes) > 1:
-            raise ValueError("Multiple Timeline Ticks stores found; resolve imported stores first")
+            raise ValueError("Multiple Timeline Ticks stores. Inspect with timeline_ticks.merge_stores()")
         return nodes[0] if nodes else None
 
     def read(self):
         node = self.node()
         return decode(self.cmds.getAttr(node + "." + ATTR)) if node else {}
 
+    def check_writable(self):
+        node = self.node()
+        if node and not self.cmds.getAttr(node + "." + ATTR, settable=True):
+            raise RuntimeError("Timeline Ticks storage is locked or connected.")
+
     def write(self, marks):
         node = self.node()
-        if node is None:
+        created = node is None
+        raw = json.dumps({"version": 1, "marks": marks}, sort_keys=True)
+        if created:
             node = self.cmds.createNode("network", name="ATK_TimelineTicks", skipSelect=True)
-            self.cmds.addAttr(node, longName=ATTR, dataType="string")
-        self.cmds.setAttr(node + "." + ATTR,
-                          json.dumps({"version": 1, "marks": marks}, sort_keys=True),
-                          type="string")
+        try:
+            if created:
+                self.cmds.addAttr(node, longName=ATTR, dataType="string")
+            self.cmds.setAttr(node + "." + ATTR, raw, type="string")
+        except Exception:
+            if created:
+                self.cmds.delete(node)
+            raise
 
     def clear_all(self):
         """Remove every saved annotation, regardless of selection or range."""
@@ -86,6 +103,8 @@ class SceneStore:
             self.write({})
         finally:
             self.cmds.undoInfo(closeChunk=True)
+        if _tracker is not None:
+            _tracker.capture()
         return count
 
 
@@ -107,6 +126,9 @@ class Controller:
     def targets(self, scope):
         cmds = self.cmds
         curves = self.curves()
+        if scope == "Auto":
+            scope = "Highlighted range" if cmds.timeControl(
+                self.slider, q=True, rangeVisible=True) else "Current frame"
         if scope == "Selected keys":
             return [(c, t) for c in curves for t in
                     (cmds.keyframe(c, q=True, selected=True, timeChange=True) or [])]
@@ -130,32 +152,41 @@ class Controller:
             return 0
         marks = self.store.read()  # Validate before changing animation.
         cmds = self.cmds
+        count = 0
+        uuids = {}
+        for curve, frame in targets:
+            if curve not in uuids:
+                uuids[curve] = cmds.ls(curve, uuid=True)[0]
+            identity = uuids[curve] + "@" + time_token(self.seconds(frame))
+            if clear:
+                count += int(marks.pop(identity, None) is not None)
+                continue
+            style = kind or marks.get(identity, {}).get("kind", "Key")
+            marks[identity] = {"kind": style, "color": color or TYPES[style][1]}
+            count += 1
+        if not count:
+            return 0
+        self.store.check_writable()
+        # Classifications are visual only, including both breakdown labels.
         cmds.undoInfo(openChunk=True, chunkName="Timeline Ticks")
         try:
-            for curve, frame in targets:
-                identity = self.identity(curve, frame)
-                if clear:
-                    marks.pop(identity, None)
-                else:
-                    previous = marks.get(identity, {"kind": "Key", "color": TYPES["Key"][1]})
-                    style = kind or previous["kind"]
-                    marks[identity] = {"kind": style, "color": color or TYPES[style][1]}
-                    # A colour-only edit must not change native breakdown state.
-                    if kind is not None:
-                        cmds.keyframe(curve, edit=True, time=(frame, frame),
-                                      breakdown=(kind == "Breakdown"))
             self.store.write(marks)
         finally:
             cmds.undoInfo(closeChunk=True)
         if _tracker is not None:
             _tracker.capture()
-        return len(targets)
+        return count
 
     def visible_marks(self):
         marks = self.store.read()
         result = {}
+        if not marks:
+            return result
+        annotated = {key.split("@", 1)[0] for key in marks}
         for curve in self.curves():
             uuid = self.cmds.ls(curve, uuid=True)[0]
+            if uuid not in annotated:
+                continue
             for frame in self.cmds.keyframe(curve, q=True, timeChange=True) or []:
                 mark = marks.get(uuid + "@" + time_token(self.seconds(frame)))
                 if mark:
@@ -212,7 +243,7 @@ def _ui_classes():
                     # One readable letter; mixed channel classifications use '+'.
                     label = TYPES[next(iter(styles))[0]][0] if len(styles) == 1 else "+"
                     painter.setPen(QtGui.QColor(sorted(styles)[0][1]))
-                    painter.drawText(int(x) - 3, 8, label)
+                    painter.drawText(int(x) - painter.fontMetrics().horizontalAdvance(label) // 2, 8, label)
             finally:
                 painter.end()
 
@@ -240,12 +271,14 @@ def _ui_classes():
             layout.addLayout(types)
             row = QtWidgets.QHBoxLayout()
             self.scope = QtWidgets.QComboBox()
-            self.scope.addItems(["Current frame", "Highlighted range", "Selected keys"])
+            self.scope.addItems(["Current frame", "Highlighted range", "Selected keys", "Auto"])
             self.scope.setToolTip("Affects only existing keys on curves shown in the Time Slider")
             row.addWidget(self.scope)
+            self.swatches = {}
             for name, color in PALETTE:
                 button = QtWidgets.QPushButton()
                 button.setFixedSize(23, 23)
+                self.swatches[color] = button
                 button.setAccessibleName(name)
                 button.setToolTip("Colour %s; keep the existing classification" % name.lower())
                 button.setStyleSheet("background-color: %s; border: 1px solid #888; border-radius: 3px;" % color)
@@ -260,7 +293,9 @@ def _ui_classes():
             self.show_marks_checkbox = QtWidgets.QCheckBox("Show coloured marks")
             self.show_marks_checkbox.setChecked(_marks_visible)
             self.show_marks_checkbox.toggled.connect(self.set_marks_visible)
-            self.show_marks_checkbox.setToolTip("Hide/show the overlay; saved labels and key tracking stay active")
+            self.show_marks_checkbox.setContextMenuPolicy(QtCore.Qt.CustomContextMenu)
+            self.show_marks_checkbox.customContextMenuRequested.connect(self.describe_marks)
+            self.show_marks_checkbox.setToolTip("Right-click for classifications at the current frame")
             controls.addWidget(self.show_marks_checkbox)
             clear_all = QtWidgets.QPushButton("Clear All Marks")
             clear_all.setToolTip("Remove every tick annotation in the scene, including unselected controls. Undo supported.")
@@ -268,24 +303,51 @@ def _ui_classes():
             controls.addWidget(clear_all)
             layout.addLayout(controls)
             self.status = QtWidgets.QLabel("Select controls, choose scope, then a type or colour.")
-            self.status.setStyleSheet("color: #aaa; font-size: 10px;")
+            self.status.setStyleSheet("color: #ddd; font-size: 11px;")
             self.status.setToolTip("Labels follow moved keys and disappear with deleted keys.\n"
-                                   "Breakdown sets Maya's native breakdown state; other types clear it.\n"
-                                   "Closing this bar hides its coloured tick overlay.")
+                                   "Labels leave Maya key types and timing unchanged.")
             layout.addWidget(self.status)
             self.timer = QtCore.QTimer(self)
-            self.timer.timeout.connect(self.refresh)
-            self.timer.start(400)
+            self._revision = None
+            self._polls = 0
+            self.timer.timeout.connect(self.poll)
+            self.timer.start(200)
             self.refresh()
             self.adjustSize()
+
+        def describe_marks(self, pos):
+            self.refresh()
+            frame = self.controller.cmds.currentTime(q=True)
+            styles = self.overlay.marks.get(frame, ()) if _marks_visible else self.controller.visible_marks().get(frame, ())
+            names = {color: name for name, color in PALETTE}
+            text = "\n".join("%s (%s)" % (kind, names[color]) for kind, color in sorted(styles))
+            QtWidgets.QToolTip.showText(self.show_marks_checkbox.mapToGlobal(pos), text or "No marks here")
+
+        def poll(self):
+            if (not _marks_visible or QtWidgets.QApplication.activeModalWidget() is not None
+                    or getattr(_tracker, "suspended", False)):
+                return
+            self._polls += 1
+            # Coalesce callback bursts. Periodic fallback for custom sliders.
+            if self._polls >= 10 or self._revision != getattr(_tracker, "revision", None):
+                self.refresh()
 
         def apply(self, checked=False, **options):
             try:
                 count = self.controller.apply(self.scope.currentText(), **options)
-                self.status.setText("Updated %d curve keys. Undo supported." % count if count else
-                                    "No existing keys in this scope on visible curves.")
+                self.status.setStyleSheet("color: #a0dfaf; font-size: 11px;")
+                if options.get("clear"):
+                    self.status.setText("Cleared %d marks." % count if count else "No marks in this scope.")
+                else:
+                    self.status.setText("Updated %d curve keys." % count if count else "No keys in this scope.")
+                if count:
+                    selected = options.get("color") or TYPES.get(options.get("kind"), (None, None))[1]
+                    for color, button in self.swatches.items():
+                        border = "2px solid white" if color == selected else "1px solid #888"
+                        button.setStyleSheet("background: %s; border: %s; border-radius: 3px;" % (color, border))
                 self.refresh()
             except Exception as exc:
+                self.status.setStyleSheet("color: #ff9999;")
                 self.status.setText("Could not update ticks. See Script Editor.")
                 self.controller.cmds.warning("Timeline Ticks: " + str(exc))
                 self.refresh()
@@ -294,10 +356,15 @@ def _ui_classes():
             try:
                 if _tracker is not None:
                     _tracker.flush()
+                if not _confirm_clear(self.controller.store):
+                    return
                 count = self.controller.store.clear_all()
+                self.status.setStyleSheet("color: #a0dfaf; font-size: 11px;")
                 self.status.setText("Cleared %d annotations across the scene. Undo supported." % count)
                 self.refresh()
             except Exception as exc:
+                self.status.setStyleSheet("color: #ff9999;")
+                self.status.setText("Clear failed. See Script Editor.")
                 self.controller.cmds.warning("Timeline Ticks: " + str(exc))
 
         def set_marks_visible(self, visible):
@@ -305,6 +372,8 @@ def _ui_classes():
             self.refresh()
 
         def refresh(self):
+            self._polls = 0
+            self._revision = getattr(_tracker, "revision", None)
             try:
                 self.overlay.setVisible(_marks_visible)
                 previous = self.show_marks_checkbox.blockSignals(True)
@@ -325,6 +394,7 @@ def _ui_classes():
                 self._last_error = None
             except Exception as exc:
                 # Never leave misleading ticks from another scene on screen.
+                self._last_state = None
                 self.overlay.marks = {}
                 self.overlay.update()
                 if str(exc) != self._last_error:
@@ -332,6 +402,12 @@ def _ui_classes():
                     self._last_error = str(exc)
 
         def closeEvent(self, event):
+            # The overlay belongs to the Time Slider. Only _close_window()
+            # detaches the active bar before closing it for actual teardown.
+            if _window is self:
+                event.ignore()
+                self.hide()
+                return
             self.timer.stop()
             self.overlay.close()
             self.overlay.deleteLater()
@@ -353,7 +429,8 @@ def _quick_apply(**options):
     count = controller.apply(scope, **options)
     window.refresh()
     if not count:
-        controller.cmds.warning("Timeline Ticks: no existing keys on visible curves in " + scope.lower())
+        missing = "marks" if options.get("clear") else "existing keys"
+        controller.cmds.warning("Timeline Ticks: no %s on visible curves in %s" % (missing, scope.lower()))
     return count
 
 
@@ -381,6 +458,30 @@ def mark_breakdown():
     return _quick_apply(kind="Breakdown")
 
 
+def mark_secondary_breakdown():
+    return _quick_apply(kind="Secondary Breakdown")
+
+
+def apply_green():
+    return _quick_apply(color="#78cc95")
+
+
+def apply_violet():
+    return _quick_apply(color="#b896ff")
+
+
+def apply_orange():
+    return _quick_apply(color="#ff994d")
+
+
+def apply_cyan():
+    return _quick_apply(color="#45e1e1")
+
+
+def apply_pink():
+    return _quick_apply(color="#ff85bd")
+
+
 def mark_inbetween():
     return _quick_apply(kind="Inbetween")
 
@@ -389,12 +490,63 @@ def clear_ticks():
     return _quick_apply(clear=True)
 
 
+def merge_stores(apply=False):
+    """Inspect duplicate local stores. Explicit opt-in keeps source data as backups."""
+    import maya.cmds as cmds
+    if _tracker is not None:
+        _tracker.flush()
+    store = SceneStore(cmds)
+    nodes = store.nodes()
+    merged, counts = {}, {}
+    for node in nodes:
+        marks = decode(cmds.getAttr(node + "." + ATTR))
+        counts[node] = len(marks)
+        for key, mark in marks.items():
+            if key in merged and merged[key] != mark:
+                raise ValueError("Conflicting Timeline Ticks annotations for " + key)
+            merged[key] = mark
+    if not apply or len(nodes) < 2:
+        return counts
+    backup = ATTR + "Backup"
+    for node in nodes:
+        if (cmds.referenceQuery(node, isNodeReferenced=True) or cmds.lockNode(node, q=True, lock=True)[0]
+                or not cmds.getAttr(node + "." + ATTR, settable=True)
+                or cmds.objExists(node + "." + backup)):
+            raise ValueError("Cannot safely merge Timeline Ticks store " + node)
+    renamed = []
+    cmds.undoInfo(openChunk=True, chunkName="Merge Timeline Ticks")
+    try:
+        for node in nodes[1:]:
+            cmds.renameAttr(node + "." + ATTR, backup)
+            renamed.append(node)
+        store.write(merged)
+    except Exception:
+        for node in reversed(renamed):
+            cmds.renameAttr(node + "." + backup, ATTR)
+        raise
+    finally:
+        cmds.undoInfo(closeChunk=True)
+    start_tracking().capture()
+    return counts
+
+
+def _confirm_clear(store):
+    count = len(store.read())
+    return not count or store.cmds.about(batch=True) or store.cmds.confirmDialog(
+        title="Clear All Marks", message="Clear all %d annotations in this scene?" % count,
+        button=["Clear", "Cancel"], defaultButton="Cancel", cancelButton="Cancel",
+        dismissString="Cancel") == "Clear"
+
+
 def clear_all_marks():
     """Clear all scene annotations; preserve keyframes and breakdown flags."""
     import maya.cmds as cmds
     if _tracker is not None:
         _tracker.flush()
-    count = SceneStore(cmds).clear_all()
+    store = SceneStore(cmds)
+    if not _confirm_clear(store):
+        return 0
+    count = store.clear_all()
     window = _active_window()
     if window is not None:
         window.refresh()
@@ -506,7 +658,6 @@ def show():
     if cmds.about(batch=True):
         raise RuntimeError("Timeline Ticks requires interactive Maya")
     start_tracking()
-    _close_window()
     TickBar, QtWidgets, shiboken = _ui_classes()
     slider = mel.eval("$atkTicksSlider = $gPlayBackSlider")
     ptr = MQtUtil.findControl(slider)
@@ -514,6 +665,14 @@ def show():
         raise RuntimeError("Show Maya's Time Slider before opening Timeline Ticks")
     parent = shiboken.wrapInstance(int(MQtUtil.mainWindow()), QtWidgets.QWidget)
     timeline = shiboken.wrapInstance(int(ptr), QtWidgets.QWidget)
+    window = _active_window()
+    if (window is not None and shiboken.isValid(window.overlay)
+            and window.overlay.parentWidget() is timeline and window.controller.slider == slider):
+        window.refresh()
+        window.show()
+        window.raise_()
+        return window
+    _close_window()
     seconds = lambda frame: om.MTime(frame, om.MTime.uiUnit()).asUnits(om.MTime.kSeconds)
     _window = TickBar(parent, timeline, Controller(cmds, slider, seconds))
     _window.show()
