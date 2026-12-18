@@ -66,7 +66,7 @@ TOOL_REGISTRY = [
         "icon_file": "timeline_ticks.png",
         "icon_key":  "bookmark",
         "group":     "timing",
-        "version":   "1.1.0",
+        "version":   "1.1.1",
         "startup_fn": "start_tracking",
         "extra_modules": ["timeline_ticks_tracking"],
         "palette_colors": [

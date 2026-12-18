@@ -1,4 +1,4 @@
-# Timeline Ticks 1.1.0
+# Timeline Ticks 1.1.1
 
 A compact Maya tool with coloured tick overlays and K / E / B / SB / I
 labels directly on the Time Slider. Supports PySide2 and PySide6 (Maya 2022+).
@@ -43,14 +43,13 @@ range/current frame; use the full tool for Graph Editor selected-key scope.
    **Clear All Marks**. Visibility is a session display setting.
 
 Only existing keys on the Time Slider's displayed curves are affected. No
-keys or poses are created. With **Sync Maya breakdowns** enabled (default), Breakdown and Secondary
-Breakdown both set the native breakdown flag. The other types clear it.
-Disable sync for annotation-only edits. Right-click **Show coloured marks**
-to inspect all classifications and colours at the current frame. Sync and
-**Keep marks on close** are session settings that also affect toolbar actions.
+keys or poses are created. All classifications, including **Breakdown** and
+**Secondary Breakdown**, are visual labels. Regular keys remain regular and
+existing Maya breakdowns keep their native status. This also applies to toolbar
+actions. Earlier versions may have set native flags, which remain untouched.
+Right-click **Show coloured marks** to inspect the current frame.
 Older versions cannot read the new colours or SB. Update all collaborators
-before using them in shared scenes. Swatches and Clear preserve native breakdown
-state. Extreme and Inbetween are annotations rather than additional Maya key types.
+before using them in shared scenes.
 
 ## Persistence and limits
 
@@ -59,8 +58,9 @@ state. Extreme and Inbetween are annotations rather than additional Maya key typ
 - Colours use a transparent, mouse-pass-through overlay.
   Quick toolbar actions also activate the overlay without opening the floating
   bar. Scrubbing and selecting remain available. Maya's global tick preferences are
-  unchanged. By default closing the window removes the overlay and stops its drawing timer;
-  key tracking continues until the tool service is shut down or Maya closes.
+  unchanged. Closing the window leaves the colours and labels visible. They
+  follow key edits while the window is closed. Use **Clear** or **Clear All Marks**
+  to remove annotations, or **Hide Coloured Marks** to hide them temporarily.
 - The tracking service starts when ATK builds its toolbar or when the standalone
   tool opens. It follows exact Maya keyframe edit callbacks on all annotated
   curves, including unselected controls and animation layers. Dragging keys,
@@ -86,9 +86,7 @@ state. Extreme and Inbetween are annotations rather than additional Maya key typ
   the standard Time Slider's end gutters accounted for. If channels at one
   time have different annotations, vertical colour segments on that same tick
   and a **+** indicate the mixed classification.
-- Locked storage and locked curves block native edits before flags change.
-  If a subsequent edit fails, the tool attempts to restore the previous flags.
-  Check Script Editor warnings for any rejected restore.
+- Locked annotation storage blocks changes to labels.
 - For duplicate local stores after import, run `timeline_ticks.merge_stores()`
   to inspect counts. Verify the imported curve UUIDs still match the scene.
   Run `timeline_ticks.merge_stores(apply=True)` to combine compatible stores

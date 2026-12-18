@@ -22,8 +22,6 @@ ATTR = "atkTimelineTicks"
 _window = None
 _tracker = None
 _marks_visible = True
-_sync_breakdowns = True
-_keep_overlay = False
 
 
 def time_token(seconds):
@@ -154,10 +152,8 @@ class Controller:
             return 0
         marks = self.store.read()  # Validate before changing animation.
         cmds = self.cmds
-        edits = []
         count = 0
         uuids = {}
-        native = kind in ("Breakdown", "Secondary Breakdown")
         for curve, frame in targets:
             if curve not in uuids:
                 uuids[curve] = cmds.ls(curve, uuid=True)[0]
@@ -168,34 +164,13 @@ class Controller:
             style = kind or marks.get(identity, {}).get("kind", "Key")
             marks[identity] = {"kind": style, "color": color or TYPES[style][1]}
             count += 1
-            if kind and _sync_breakdowns:
-                edits.append((curve, frame))
         if not count:
             return 0
         self.store.check_writable()
-        breakdowns = {}
-        for curve, frame in edits:
-            if curve not in breakdowns:
-                if cmds.lockNode(curve, q=True, lock=True)[0]:
-                    raise RuntimeError("Locked animation curve " + curve)
-                breakdowns[curve] = set(cmds.keyframe(curve, q=True, breakdown=True) or [])
-
-        changed = []
+        # Classifications are visual only, including both breakdown labels.
         cmds.undoInfo(openChunk=True, chunkName="Timeline Ticks")
         try:
-            for curve, frame in edits:
-                if (frame in breakdowns[curve]) != native:
-                    cmds.keyframe(curve, edit=True, time=(frame, frame), breakdown=native)
-                    changed.append((curve, frame))
             self.store.write(marks)
-        except Exception:
-            # Explicit compensation also works inside another tool's undo chunk.
-            for curve, frame in reversed(changed):
-                try:
-                    cmds.keyframe(curve, edit=True, time=(frame, frame), breakdown=not native)
-                except Exception as exc:
-                    cmds.warning("Could not restore %s at %s: %s" % (curve, frame, exc))
-            raise
         finally:
             cmds.undoInfo(closeChunk=True)
         if _tracker is not None:
@@ -327,22 +302,10 @@ def _ui_classes():
             clear_all.clicked.connect(self.clear_all_marks)
             controls.addWidget(clear_all)
             layout.addLayout(controls)
-            options = QtWidgets.QHBoxLayout()
-            sync = QtWidgets.QCheckBox("Sync Maya breakdowns")
-            sync.setChecked(_sync_breakdowns)
-            sync.setToolTip("Both breakdown types set the native flag. Other types clear it.")
-            sync.toggled.connect(self.set_sync)
-            options.addWidget(sync)
-            keep = QtWidgets.QCheckBox("Keep marks on close")
-            keep.setChecked(_keep_overlay)
-            keep.toggled.connect(self.set_keep)
-            options.addWidget(keep)
-            layout.addLayout(options)
             self.status = QtWidgets.QLabel("Select controls, choose scope, then a type or colour.")
             self.status.setStyleSheet("color: #ddd; font-size: 11px;")
             self.status.setToolTip("Labels follow moved keys and disappear with deleted keys.\n"
-                                   "Sync controls whether types change native breakdowns.\n"
-                                   "Session options also apply to toolbar actions.")
+                                   "Labels leave Maya key types and timing unchanged.")
             layout.addWidget(self.status)
             self.timer = QtCore.QTimer(self)
             self._revision = None
@@ -359,14 +322,6 @@ def _ui_classes():
             names = {color: name for name, color in PALETTE}
             text = "\n".join("%s (%s)" % (kind, names[color]) for kind, color in sorted(styles))
             QtWidgets.QToolTip.showText(self.show_marks_checkbox.mapToGlobal(pos), text or "No marks here")
-
-        def set_sync(self, enabled):
-            global _sync_breakdowns
-            _sync_breakdowns = enabled
-
-        def set_keep(self, enabled):
-            global _keep_overlay
-            _keep_overlay = enabled
 
         def poll(self):
             if not _marks_visible:
@@ -446,7 +401,9 @@ def _ui_classes():
                     self._last_error = str(exc)
 
         def closeEvent(self, event):
-            if _keep_overlay and _window is self:
+            # The overlay belongs to the Time Slider. Only _close_window()
+            # detaches the active bar before closing it for actual teardown.
+            if _window is self:
                 event.ignore()
                 self.hide()
                 return
@@ -700,7 +657,6 @@ def show():
     if cmds.about(batch=True):
         raise RuntimeError("Timeline Ticks requires interactive Maya")
     start_tracking()
-    _close_window()
     TickBar, QtWidgets, shiboken = _ui_classes()
     slider = mel.eval("$atkTicksSlider = $gPlayBackSlider")
     ptr = MQtUtil.findControl(slider)
@@ -708,6 +664,14 @@ def show():
         raise RuntimeError("Show Maya's Time Slider before opening Timeline Ticks")
     parent = shiboken.wrapInstance(int(MQtUtil.mainWindow()), QtWidgets.QWidget)
     timeline = shiboken.wrapInstance(int(ptr), QtWidgets.QWidget)
+    window = _active_window()
+    if (window is not None and shiboken.isValid(window.overlay)
+            and window.overlay.parentWidget() is timeline and window.controller.slider == slider):
+        window.refresh()
+        window.show()
+        window.raise_()
+        return window
+    _close_window()
     seconds = lambda frame: om.MTime(frame, om.MTime.uiUnit()).asUnits(om.MTime.kSeconds)
     _window = TickBar(parent, timeline, Controller(cmds, slider, seconds))
     _window.show()

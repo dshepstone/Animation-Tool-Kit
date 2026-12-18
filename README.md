@@ -86,11 +86,11 @@ If that file is missing, it falls back to:
 
 ## Notes
 
-- **Timeline Ticks** provides a compact Key / Extreme / Breakdown / Inbetween
-  window, plus a single-slot yellow/red/blue palette and menu on the main ATK
-  toolbar. Labels follow key moves and deletions, including Add/Remove Frames
-  and Undo/Redo while tracking is active. The window also includes green. Install using
-  the usual ATK installer, then launch it from the timing group. See its
+- **Timeline Ticks** offers eight colours and five visual labels, including
+  Breakdown and Secondary Breakdown. Labels leave Maya key types unchanged.
+  Closing the window keeps the marks visible. They follow key moves, deletions
+  and undo while tracking is active. Open the window from the palette menu
+  in the timing group. See its
   [usage and limitations](animation%20tool%20kit%20scripts/Timeline_Ticks_1_0_0/README.md).
 
 - **Key Cleanup** removes redundant keys, static channels, sub-frame keys and

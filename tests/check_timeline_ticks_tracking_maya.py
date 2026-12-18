@@ -121,7 +121,7 @@ def main():
     assert not cmds.keyframe(curve, q=True, breakdown=True)
     cmds.setAttr(attr, lock=False)
     c.apply("Current frame", kind="Secondary Breakdown")
-    assert cmds.keyframe(curve, q=True, breakdown=True) == [10.0]
+    assert not cmds.keyframe(curve, q=True, breakdown=True)
     assert labels(c)[10] == "Secondary Breakdown"
     cmds.undo()
     assert labels(c)[10] == "Extreme"

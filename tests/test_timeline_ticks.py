@@ -24,7 +24,6 @@ class TickTests(unittest.TestCase):
         self.cmds.nodeType.side_effect = lambda c: "animCurveUU" if c == "driven" else "animCurveTL"
         self.cmds.ls.side_effect = lambda c, **k: [c + "-uuid"]
         self.cmds.currentTime.return_value = 10
-        self.cmds.lockNode.return_value = [False]
         self.cmds.keyframe.side_effect = self.keys
         self.controller = ticks.Controller(self.cmds, "slider", lambda frame: frame / 24.0)
         self.controller.store = Mock()
@@ -34,8 +33,6 @@ class TickTests(unittest.TestCase):
     def keys(curve, **flags):
         if flags.get("edit"):
             return 1
-        if flags.get("breakdown"):
-            return []
         times = [10, 10.5, 11, 12] if curve == "curveA" else [10]
         if flags.get("selected"):
             return [10.5] if curve == "curveA" else []
@@ -56,9 +53,7 @@ class TickTests(unittest.TestCase):
 
     def test_breakdown_and_single_undo_chunk(self):
         self.controller.apply("Current frame", kind="Breakdown")
-        edits = [c for c in self.cmds.keyframe.call_args_list if c.kwargs.get("edit")]
-        self.assertEqual(len(edits), 2)
-        self.assertTrue(all(c.kwargs["breakdown"] for c in edits))
+        self.assertTrue(all(c.kwargs.get("q") for c in self.cmds.keyframe.call_args_list))
         self.assertEqual(self.cmds.undoInfo.call_count, 2)
         marks = self.controller.store.write.call_args.args[0]
         self.assertEqual(len(marks), 2)
@@ -79,16 +74,15 @@ class TickTests(unittest.TestCase):
         self.cmds.undoInfo.assert_not_called()
         self.controller.store.write.assert_not_called()
 
-    def test_failed_write_restores_native_flags(self):
+    def test_failed_write_leaves_animation_untouched(self):
         self.controller.store.write.side_effect = RuntimeError("storage failed")
         with self.assertRaises(RuntimeError):
             self.controller.apply("Current frame", kind="Secondary Breakdown")
-        self.assertEqual([c.kwargs["breakdown"] for c in self.cmds.keyframe.call_args_list
-                          if c.kwargs.get("edit")], [True, True, False, False])
+        self.assertTrue(all(c.kwargs.get("q") for c in self.cmds.keyframe.call_args_list))
+        self.cmds.undoInfo.assert_called_with(closeChunk=True)
 
     def test_annotation_only_and_custom_palette(self):
-        with patch.object(ticks, "_sync_breakdowns", False):
-            self.controller.apply("Auto", kind="Secondary Breakdown")
+        self.controller.apply("Auto", kind="Secondary Breakdown")
         marks = self.controller.store.write.call_args.args[0]
         self.assertEqual(len(marks), 4)
         self.assertFalse(any(c.kwargs.get("edit") for c in self.cmds.keyframe.call_args_list))
@@ -102,16 +96,12 @@ class TickTests(unittest.TestCase):
         self.controller.store.write.assert_not_called()
         self.cmds.undoInfo.assert_not_called()
 
-    def test_failed_edit_always_closes_chunk(self):
-        def fail(curve, **flags):
-            if flags.get("edit"):
-                raise RuntimeError("Locked curve")
-            return [] if flags.get("breakdown") else [10]
-        self.cmds.keyframe.side_effect = fail
-        with self.assertRaises(RuntimeError):
-            self.controller.apply("Current frame", kind="Breakdown")
-        self.assertEqual(self.cmds.undoInfo.call_args.kwargs, {"closeChunk": True})
-        self.controller.store.write.assert_not_called()
+    def test_all_classifications_are_visual_only(self):
+        for kind in ticks.TYPES:
+            self.controller.apply("Current frame", kind=kind)
+        for call in self.cmds.keyframe.call_args_list:
+            self.assertTrue(call.kwargs.get("q"))
+            self.assertNotIn("breakdown", call.kwargs)
 
     def test_corrupt_store_rejected_before_mutation(self):
         self.controller.store.read.side_effect = ValueError("invalid")
