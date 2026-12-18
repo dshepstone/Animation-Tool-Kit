@@ -4,6 +4,7 @@ API 1.0 is intentional: it exposes the MFnKeyframeDelta function sets on all
 supported Maya versions. Callbacks are owned by KeyTracker and removed on stop.
 """
 import json
+from contextlib import contextmanager
 
 
 def follow_edits(marks, events, removed, key_times, restoring=False):
@@ -80,6 +81,7 @@ class KeyTracker:
         self.om, self.oma = om, oma
         self.store, self.cmds = store, cmds
         self.callbacks = []
+        self.key_callback = None
         self.revision = 0
         self.removed = {}
         self.deleted_curves = {}
@@ -132,13 +134,38 @@ class KeyTracker:
                 self.key_times[uuid] = {"%.9f" % self.om.MTime(t, self.om.MTime.uiUnit()).asUnits(
                     self.om.MTime.kSeconds) for t in times}
 
+        # Maya accumulates expensive deltas even if the callback returns
+        # immediately. Listen only while marks or undo records need tracking.
+        if self.key_times and self.key_callback is None:
+            self.flush()
+            self.key_callback = self.oma.MAnimMessage.addAnimKeyframeEditedCallback(self._edited)
+        elif not self.key_times:
+            self._disconnect_keys()
+
+    @contextmanager
+    def tangent_edit(self):
+        """Skip delta generation only for synchronous tangent-only edits."""
+        self.flush()
+        connected = self.key_callback is not None
+        if connected:
+            self._disconnect_keys()
+        try:
+            yield
+        finally:
+            if connected and self.callbacks and self.key_callback is None:
+                self.key_callback = self.oma.MAnimMessage.addAnimKeyframeEditedCallback(self._edited)
+
+    def _disconnect_keys(self):
+        if self.key_callback is not None:
+            self.om.MMessage.removeCallback(self.key_callback)
+            self.key_callback = None
+
     def start(self):
         if self.callbacks:
             return self
         self.flush()  # Do not replay edits that happened before tracking began.
-        om, oma = self.om, self.oma
+        om = self.om
         try:
-            self.callbacks.append(oma.MAnimMessage.addAnimKeyframeEditedCallback(self._edited))
             from maya.api.OpenMaya import MEventMessage
             events = MEventMessage.getEventNames()
             for event in ("SelectionChanged", "playbackRangeChanged", "timeUnitChanged"):
@@ -163,6 +190,7 @@ class KeyTracker:
 
     def stop(self):
         self.flush()
+        self._disconnect_keys()
         for callback in self.callbacks:
             self.om.MMessage.removeCallback(callback)
         self.callbacks.clear()
@@ -202,8 +230,14 @@ class KeyTracker:
         self._busy = True
         try:
             events = []
+            fn = self.om.MFn
+            relevant = (fn.kKeyframeDeltaMove, fn.kKeyframeDeltaAddRemove,
+                        fn.kKeyframeDeltaBlockAddRemove)
             for index in range(deltas.length()):
                 obj = deltas[index]
+                kind = obj.apiType()
+                if kind not in relevant:
+                    continue
                 base = self.oma.MFnKeyframeDelta(obj)
                 try:
                     uuid = self.om.MFnDependencyNode(base.paramCurve()).uuid().asString()
@@ -211,7 +245,6 @@ class KeyTracker:
                     continue  # A deleted curve is handled by the DG callback.
                 if uuid not in self.key_times or uuid in self.deleted_curves:
                     continue
-                kind = obj.apiType()
                 if kind == self.om.MFn.kKeyframeDeltaMove:
                     change = self.oma.MFnKeyframeDeltaMove(obj)
                     events.append(("move", uuid, self.token(change.previousTime()),

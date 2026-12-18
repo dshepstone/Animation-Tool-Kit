@@ -45,6 +45,7 @@ def labels(controller):
 def main():
     tracker = ticks.start_tracking()
     assert ticks.start_tracking() is tracker
+    assert tracker.key_callback is None
     c, curve = setup()
     cmds.select(clear=True)  # Tracking must not depend on selected controls.
     cmds.keyframe(curve, edit=True, time=(5, 5), relative=True, timeChange=2)
@@ -207,12 +208,15 @@ def main():
     tracker.capture()
     tracker.flush()
     cmds.select(clear=True)
+    assert tracker.key_callback is not None
     assert ticks.clear_all_marks() == 3
+    assert tracker.key_callback is None
     assert c.store.read() == {}
     assert cmds.keyframe(curve, q=True, keyframeCount=True) == 4
     assert cmds.keyframe(second_curve, q=True, time=(40, 40), breakdown=True) == [40.0]
     cmds.undo()
     assert c.store.read() == marks
+    assert tracker.key_callback is not None
     cmds.redo()
     assert c.store.read() == {}
     assert ticks.clear_all_marks() == 0
@@ -230,7 +234,7 @@ def main():
     callbacks = len(tracker.callbacks)
     assert callbacks > 0
     ticks.shutdown()
-    assert not tracker.callbacks
+    assert not tracker.callbacks and tracker.key_callback is None
     print("PASS: service singleton and callback cleanup", flush=True)
 
 

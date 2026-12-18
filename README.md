@@ -86,6 +86,12 @@ If that file is missing, it falls back to:
 
 ## Notes
 
+- **Tangent Tools** batches large timeline and Graph Editor selections.
+  Flow loads the bundled Python command `atk_flow_command.py` on demand for
+  large edits with many distinct angles. If Maya cannot load it, Flow uses
+  standard commands, which can take longer. The scene uses ordinary Maya curves.
+  Weighted tangent changes undo together across the affected curves.
+
 - **Timeline Ticks** offers eight colours and five visual labels, including
   Breakdown and Secondary Breakdown. Labels leave Maya key types unchanged.
   Closing the window keeps the marks visible. They follow key moves, deletions

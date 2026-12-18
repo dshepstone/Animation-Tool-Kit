@@ -324,7 +324,8 @@ def _ui_classes():
             QtWidgets.QToolTip.showText(self.show_marks_checkbox.mapToGlobal(pos), text or "No marks here")
 
         def poll(self):
-            if not _marks_visible:
+            if (not _marks_visible or QtWidgets.QApplication.activeModalWidget() is not None
+                    or getattr(_tracker, "suspended", False)):
                 return
             self._polls += 1
             # Coalesce callback bursts. Periodic fallback for custom sliders.

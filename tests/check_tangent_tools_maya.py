@@ -177,6 +177,108 @@ def main():
     assert cmds.keyTangent("ball.tx", q=True, time=(5, 5), ott=True)[0] == ott
     print("PASS: break / unify (keep handles) / unify to default on selected keys")
 
+    reset()
+    cmds.selectKey("ball.tx", time=(5, 5))
+    cmds.selectKey("ball.tx", time=(15, 15), add=True)
+    before = tangents()
+    assert core.flow_tangent() == 2
+    assert set(changed(before)) == {("ball.tx", 5), ("ball.tx", 15)}
+    cmds.undo()
+    assert tangents() == before
+    print("PASS: sparse Flow preserves gaps and supports undo")
+
+    reset()
+    cmds.selectKey("ball.tx", time=(5, 5))
+    cmds.selectKey("box.ty", time=(10, 10), add=True)
+    def weighted(plug):
+        return cmds.keyTangent(plug, q=True, weightedTangents=True)[0]
+    assert not weighted("ball.tx") and not weighted("box.ty")
+    core.set_weighted(True)
+    assert weighted("ball.tx") and weighted("box.ty") and not weighted("ball.ty")
+    cmds.undo()
+    assert not weighted("ball.tx") and not weighted("box.ty")
+    print("PASS: weighted tangents affect only target curves in one undo step")
+
+    reset()
+    cmds.keyTangent("ball.tx", edit=True, time=(20, 20), lock=False)
+    cmds.keyTangent("ball.tx", edit=True, time=(20, 20), inAngle=27, outAngle=-12)
+    cmds.selectKey("ball.tx", time=(1, 1))
+    assert core.cycle_match_tangent(reverse=False) == 1
+    first = cmds.keyTangent("ball.tx", q=True, time=(1, 1), inAngle=True, outAngle=True)
+    assert abs(first[0]-27) < .001 and abs(first[1]+12) < .001, first
+    print("PASS: reverse Cycle Match copies asymmetric handles")
+    for action in (core.break_tangents, core.unify_tangents, core.unify_tangents_to_default):
+        reset()
+        cmds.keyTangent("ball.tx", edit=True, time=(5, 10), lock=False)
+        cmds.selectKey("ball.tx", time=(1, 5))
+        cmds.selectKey("ball.tx", time=(15, 20), add=True)
+        locks = lambda: cmds.keyTangent("ball.tx", q=True, lock=True)
+        original = locks()
+        action()
+        desired = action is not core.break_tangents
+        assert locks() == [desired, desired, False, desired, desired], locks()
+        cmds.undo()
+        assert locks() == original, (action, locks())
+    print("PASS: mixed handle locks and sparse selections undo exactly")
+
+    # Compare the large-selection path to Maya's native commands. Exercise
+    # undo/redo and ensure the tracker reconnects for the next real key move.
+    import math
+    from unittest.mock import patch
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] /
+                           "animation tool kit scripts/Timeline_Ticks_1_0_0"))
+    import timeline_ticks as ticks
+    reset()
+    tracker = ticks.start_tracking()
+    try:
+        curve = cmds.keyframe("ball.tx", q=True, name=True)[0]
+        for i in range(21, 190):
+            cmds.setKeyframe("ball.tx", time=i, value=math.sin(i/5.0))
+        cmds.keyTangent(curve, edit=True, weightedTangents=True)
+        cmds.keyTangent(curve, edit=True, lock=False)
+        cmds.keyTangent(curve, edit=True, time=(35, 35), inAngle=12, outAngle=-19)
+        cmds.keyTangent(curve, edit=True, time=(65, 80), lock=True)
+        SLIDER.attrs = ["tx"]
+        SLIDER.range = (22, 188)
+        control = ticks.Controller(core.cmds, "slider", lambda frame: frame / 24.0)
+        cmds.currentTime(55)
+        assert control.apply("Current frame", kind="Breakdown") == 1
+
+        def handles():
+            return {f: cmds.keyTangent(curve, q=True, **{f: True})
+                    for f in ("ia", "oa", "iw", "ow", "lock", "itt", "ott")}
+
+        before = handles()
+        with patch.object(core, "_flow_command", return_value=None):
+            assert core.flow_tangent() == 166
+        expected = handles()
+        cmds.undo()
+        assert handles()["lock"] == before["lock"], "Native undo failed to restore locks"
+        assert core.flow_tangent() == 166
+        assert cmds.pluginInfo("atk_flow_command.py", q=True, loaded=True)
+        assert tracker.key_callback is not None
+
+        def compare(reference):
+            result = handles()
+            for flag, values in reference.items():
+                for i, value in enumerate(values):
+                    actual = result[flag][i]
+                    if flag in ("ia", "oa", "iw", "ow"):
+                        assert abs(value - actual) < .001, (i, flag, value, actual)
+                    else:
+                        assert value == actual, (i, flag, value, actual)
+
+        compare(expected)
+        cmds.undo()
+        compare(before)
+        cmds.redo()
+        compare(expected)
+        cmds.keyframe(curve, edit=True, time=(55, 55), timeChange=55.5)
+        tracker.flush()
+        assert 55.5 in control.visible_marks()
+        print("PASS: dense weighted Flow matches native commands, undo, redo and label tracking")
+    finally:
+        ticks.shutdown()
     print("ALL PASS")
 
 

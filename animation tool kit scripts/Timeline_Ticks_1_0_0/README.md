@@ -1,4 +1,4 @@
-# Timeline Ticks 1.1.1
+# Timeline Ticks 1.1.2
 
 A compact Maya tool with coloured tick overlays and K / E / B / SB / I
 labels directly on the Time Slider. Supports PySide2 and PySide6 (Maya 2022+).
@@ -63,7 +63,9 @@ before using them in shared scenes.
   to remove annotations, or **Hide Coloured Marks** to hide them temporarily.
 - The tracking service starts when ATK builds its toolbar or when the standalone
   tool opens. It follows exact Maya keyframe edit callbacks on all annotated
-  curves, including unselected controls and animation layers. Dragging keys,
+  curves, including unselected controls and animation layers. The key callback
+  is registered only when marks or deletion history require it. Overlay polling
+  pauses during modal dialogs and scene loading. Dragging keys,
   relative shifts, scaling, subframe moves and ATK Add/Remove Frames move labels
   with those keys. Value/tangent edits leave their labels unchanged.
 - Deleting a key removes its stored annotation; deleting its animation curve

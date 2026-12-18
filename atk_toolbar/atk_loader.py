@@ -66,7 +66,7 @@ TOOL_REGISTRY = [
         "icon_file": "timeline_ticks.png",
         "icon_key":  "bookmark",
         "group":     "timing",
-        "version":   "1.1.1",
+        "version":   "1.1.2",
         "startup_fn": "start_tracking",
         "extra_modules": ["timeline_ticks_tracking"],
         "palette_colors": [
@@ -128,7 +128,7 @@ TOOL_REGISTRY = [
         "icon_file": "curveTool.png",
         "icon_key":  "tween",
         "group":     "timing",
-        "version":   "1.2.0",
+        "version":   "1.2.1",
         "expanded_default": False,
         "context_actions": [
             ("Bounce Tangent (Both Sides)",   "bounce_tangent"),

@@ -138,6 +138,21 @@ def main():
         assert bar.grab().save(sys.argv[1])
     ticks._window = bar
     tracker = ticks.start_tracking()
+    modal = QtWidgets.QDialog(parent)
+    modal.setModal(True)
+    modal.show()
+    app.processEvents()
+    with patch.object(c, "visible_marks") as scan:
+        bar._polls = 10
+        bar.poll()
+        scan.assert_not_called()
+        modal.close()
+        app.processEvents()
+        with patch.object(tracker, "suspended", True):
+            bar.poll()
+            scan.assert_not_called()
+    bar.poll()
+    assert bar._polls == 0
     before_marks = c.store.read()
     ticks.hide_marks()
     assert bar.overlay.isHidden() and not bar.show_marks_checkbox.isChecked()

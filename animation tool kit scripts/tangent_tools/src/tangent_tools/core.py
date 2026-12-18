@@ -10,13 +10,16 @@ the "selected keys in the Graph Editor vs. selected object in the
 viewport" case for us).  Matching the native menus keeps behaviour
 predictable across Maya versions.
 
-Tangent types are the exception: :func:`set_tangent_type` names each key
-it changes, because an untargeted ``keyTangent`` would change every key
-on the selected objects.
+Tangent edits explicitly target a time interval or the active keys so
+Maya cannot fall back to editing every key on the selected objects.
 """
 from __future__ import absolute_import, division, print_function
 
+import json
 import math
+import os
+import sys
+from contextlib import nullcontext
 
 import maya.cmds as cmds
 import maya.mel as mel
@@ -223,8 +226,7 @@ def set_tangent_type(kind):
     """Apply a tangent type to the targeted keys only.
 
     See :func:`resolve_tangent_targets` for which keys are affected.
-    Each key is addressed by curve and time, so keys outside the target
-    are never touched.  The whole change is one undo step.
+    All targeted keys are changed in one undo step.
     """
     if kind not in TANGENT_TYPES:
         raise ValueError("Unknown tangent type: {0}".format(kind))
@@ -237,31 +239,7 @@ def set_tangent_type(kind):
     else:
         flags = {"inTangentType": tangent, "outTangentType": tangent}
 
-    scope, targets = resolve_tangent_targets()
-    if not targets:
-        cmds.warning("Tangent Tools: " + _SCOPE_EMPTY_MESSAGES[scope])
-        return 0
-
-    changed = 0
-    errors = []
-    cmds.undoInfo(openChunk=True, chunkName="atkSetTangentType")
-    try:
-        for curve, times in targets.items():
-            for t in times:
-                try:
-                    cmds.keyTangent(curve, edit=True, time=(t, t), **flags)
-                    changed += 1
-                except Exception as exc:
-                    errors.append(exc)
-    finally:
-        cmds.undoInfo(closeChunk=True)
-
-    if errors:
-        cmds.warning(
-            "Tangent Tools: keyTangent failed on {0} key(s) ({1})."
-            .format(len(errors), errors[0])
-        )
-    return changed
+    return _edit_targets(flags, "atkSetTangentType")
 
 
 # ---------------------------------------------------------------------------
@@ -296,24 +274,54 @@ def bounce_out_tangent():
     return bounce_tangent("out")
 
 
+def _set_locks(curve, times, desired):
+    """Maya inverts even unchanged locks on undo. Edit only changed indices."""
+    span = (times[0], times[-1])
+    locks = cmds.keyTangent(curve, query=True, time=span, lock=True) or []
+    if not locks:
+        return
+    if len(locks) == len(times) and all(lock != desired for lock in locks):
+        cmds.keyTangent(curve, edit=True, time=span, lock=desired)
+        return
+    if all(lock == desired for lock in locks):
+        return
+    keys = cmds.keyframe(curve, query=True, time=span, timeChange=True)
+    first = cmds.keyframe(curve, query=True, time=(times[0], times[0]), indexValue=True)[0]
+    wanted = set(times)
+    indices = [(first + i,) for i, (key, locked) in enumerate(zip(keys, locks))
+               if key in wanted and locked != desired]
+    if indices:
+        cmds.keyTangent(curve, edit=True, index=indices, lock=desired)
+
+
 def _edit_targets(flags, chunk):
     scope, targets = resolve_tangent_targets()
     if not targets:
         cmds.warning("Tangent Tools: " + _SCOPE_EMPTY_MESSAGES[scope])
         return 0
-    changed = 0
+    # Highlight/current targets contain *all* keys between their first and
+    # last times. Selected keys can have gaps, even on a single curve.
     cmds.undoInfo(openChunk=True, chunkName=chunk)
     try:
-        for curve, times in targets.items():
-            for t in times:
-                try:
-                    cmds.keyTangent(curve, edit=True, time=(t, t), **flags)
-                    changed += 1
-                except Exception:
-                    pass
+        if "lock" in flags:
+            desired = flags.pop("lock")
+            for curve, times in targets.items():
+                _set_locks(curve, times, desired)
+            if not flags:
+                return sum(len(ts) for ts in targets.values())
+        if scope == "selected":
+            cmds.keyTangent(edit=True, animation="keys", **flags)
+        else:
+            start = min(ts[0] for ts in targets.values())
+            end = max(ts[-1] for ts in targets.values())
+            cmds.keyTangent(list(targets), edit=True, animation="objects",
+                            time=(start, end), **flags)
+    except RuntimeError as exc:
+        cmds.warning("Tangent Tools: %s failed. Check for partial changes. %s" % (chunk, exc))
+        return 0
     finally:
         cmds.undoInfo(closeChunk=True)
-    return changed
+    return sum(len(ts) for ts in targets.values())
 
 
 def flow_slopes(times, values):
@@ -340,36 +348,110 @@ def slope_to_angle(slope):
     return math.degrees(math.atan(slope))
 
 
+def _flow_runs(curve, wanted):
+    """Read the target interval plus its two neighbours and group equal angles."""
+    count = cmds.keyframe(curve, query=True, keyframeCount=True)
+    if count < 2:
+        return
+    first = cmds.keyframe(curve, query=True, indexValue=True, time=(wanted[0], wanted[0]))[0]
+    last = cmds.keyframe(curve, query=True, indexValue=True, time=(wanted[-1], wanted[-1]))[0]
+    start, end = max(0, first - 1), min(count - 1, last + 1)
+    times = cmds.keyframe(curve, query=True, timeChange=True, index=(start, end))
+    values = cmds.keyframe(curve, query=True, valueChange=True, index=(start, end))
+    selected = set(wanted)
+    run = None
+    for index, (time, slope) in enumerate(zip(times, flow_slopes(times, values)), start):
+        if time not in selected:
+            continue
+        angle = slope_to_angle(slope)
+        if run and run[1] + 1 == index and run[2] == angle:
+            run = (run[0], index, angle)
+        else:
+            if run:
+                yield run
+            run = (index, index, angle)
+    if run:
+        yield run
+
+
+def _lock_ranges(locks, start, desired):
+    """Yield consecutive keys that actually need their lock state changed."""
+    first = None
+    for index, locked in enumerate(locks, start):
+        if locked != desired:
+            if first is None:
+                first = index
+        elif first is not None:
+            yield first, index - 1
+            first = None
+    if first is not None:
+        yield first, start + len(locks) - 1
+
+
+def _flow_command():
+    """Load the optional undoable API command on the first large Flow edit."""
+    if not hasattr(cmds, "atkFlowTangents"):
+        path = os.path.join(os.path.dirname(__file__), "atk_flow_command.py")
+        try:
+            cmds.loadPlugin(path, quiet=True)
+        except RuntimeError as exc:
+            cmds.warning("Tangent Tools: using standard Flow commands. %s" % exc)
+            return None
+    return getattr(cmds, "atkFlowTangents", None)
+
+
 def flow_tangent():
-    """Flowing tangents on the targeted keys: momentum from the neighbouring
-    keys carries through (good for tails, hair, follow-through)."""
+    """Carry motion through the target keys using their neighbours' slopes."""
     scope, targets = resolve_tangent_targets()
     if not targets:
         cmds.warning("Tangent Tools: " + _SCOPE_EMPTY_MESSAGES[scope])
         return 0
-    changed = 0
-    cmds.undoInfo(openChunk=True, chunkName="atkFlowTangent")
-    try:
-        for curve, wanted in targets.items():
-            times = cmds.keyframe(curve, query=True, timeChange=True) or []
-            values = cmds.keyframe(curve, query=True, valueChange=True) or []
-            if len(times) < 2:
+    plans = {}
+    referenced = False
+    for curve, wanted in targets.items():
+        try:
+            if cmds.lockNode(curve, query=True, lock=True)[0]:
+                cmds.warning("Tangent Tools: skipping locked curve " + curve)
                 continue
-            wanted = set(round(t, 4) for t in wanted)
-            for t, slope in zip(times, flow_slopes(times, values)):
-                if round(t, 4) not in wanted:
-                    continue
-                angle = slope_to_angle(slope)
+            runs = list(_flow_runs(curve, wanted))
+            if runs:
+                # Let Maya handle reference edits through its native commands.
+                referenced = referenced or cmds.referenceQuery(curve, isNodeReferenced=True)
+                plans[curve] = runs
+        except (RuntimeError, IndexError, TypeError) as exc:
+            cmds.warning("Tangent Tools: could not plan Flow on %s: %s" % (curve, exc))
+    if not plans:
+        return 0
+
+    # Most small or constant-slope edits need only a few native commands.
+    # Large variable slopes otherwise create thousands of undo records.
+    large = sum(map(len, plans.values())) >= 128
+    command = _flow_command() if large and not referenced else None
+    tracker = getattr(sys.modules.get("timeline_ticks"), "_tracker", None)
+    pause = getattr(tracker, "tangent_edit", None)
+    with (pause() if large and pause else nullcontext()):
+        changed = 0
+        cmds.undoInfo(openChunk=True, chunkName="atkFlowTangent")
+        try:
+            if command:
+                result = command(json.dumps(plans))
+                return result[0] if isinstance(result, (list, tuple)) else result
+            for curve, runs in plans.items():
                 try:
-                    cmds.keyTangent(curve, edit=True, time=(t, t), lock=True)
-                    cmds.keyTangent(curve, edit=True, time=(t, t),
-                                    inAngle=angle, outAngle=angle)
-                    changed += 1
-                except Exception:
-                    pass
-    finally:
-        cmds.undoInfo(closeChunk=True)
-    return changed
+                    for start, end, angle in runs:
+                        # Reapplying lock=True to an already locked key can
+                        # cause Maya to unlock it on undo.
+                        locks = cmds.keyTangent(curve, query=True, index=(start, end), lock=True)
+                        for left, right in _lock_ranges(locks, start, True):
+                            cmds.keyTangent(curve, edit=True, index=(left, right), lock=True)
+                        cmds.keyTangent(curve, edit=True, index=(start, end),
+                                        inAngle=angle, outAngle=angle)
+                        changed += end - start + 1
+                except RuntimeError as exc:
+                    cmds.warning("Tangent Tools: Flow stopped on %s: %s" % (curve, exc))
+        finally:
+            cmds.undoInfo(closeChunk=True)
+        return changed
 
 
 def break_tangents():
@@ -427,14 +509,14 @@ def cycle_match_curves():
     curve the Time Slider shows for the selection.
     """
     out = {}
-    selected = _selected_keys()
+    selected = _selected_anim_curves()
     if selected:
-        for curve, times in selected.items():
-            all_times = cmds.keyframe(curve, query=True, timeChange=True) or []
-            if len(all_times) < 2:
+        for curve in selected:
+            count = cmds.keyframe(curve, query=True, keyframeCount=True)
+            if count < 2:
                 continue
-            first, last = all_times[0], all_times[-1]
-            out[curve] = (first in times) and (last not in times)
+            indices = cmds.keyframe(curve, query=True, selected=True, indexValue=True) or []
+            out[curve] = 0 in indices and count - 1 not in indices
         return out
     for curve in _timeline_curves(_time_slider()):
         out[curve] = False
@@ -454,22 +536,22 @@ def cycle_match_tangent(reverse=None):
     cmds.undoInfo(openChunk=True, chunkName="atkCycleMatchTangent")
     try:
         for curve, rev in curves.items():
-            times = cmds.keyframe(curve, query=True, timeChange=True) or []
-            if len(times) < 2:
-                continue
-            rev = rev != shift
-            src, dst = (times[-1], times[0]) if rev else (times[0], times[-1])
-            q = lambda **f: cmds.keyTangent(curve, query=True, time=(src, src), **f)[0]
-            edit = {"inAngle": q(inAngle=True), "outAngle": q(outAngle=True)}
             try:
-                if cmds.keyTangent(curve, query=True, weightedTangents=True)[0]:
-                    edit["inWeight"] = q(inWeight=True)
-                    edit["outWeight"] = q(outWeight=True)
-                cmds.keyTangent(curve, edit=True, time=(dst, dst), lock=False)
-                cmds.keyTangent(curve, edit=True, time=(dst, dst), **edit)
+                count = cmds.keyframe(curve, query=True, keyframeCount=True)
+                if count < 2:
+                    continue
+                src, dst = (count - 1, 0) if rev != shift else (0, count - 1)
+                def query(**flags):
+                    return cmds.keyTangent(curve, query=True, index=(src, src), **flags)[0]
+                edit = {"inAngle": query(inAngle=True), "outAngle": query(outAngle=True)}
+                if query(weightedTangents=True):
+                    edit.update(inWeight=query(inWeight=True), outWeight=query(outWeight=True))
+                if cmds.keyTangent(curve, query=True, index=(dst, dst), lock=True)[0]:
+                    edit["lock"] = False
+                cmds.keyTangent(curve, edit=True, index=(dst, dst), **edit)
                 changed += 1
-            except Exception:
-                pass
+            except (RuntimeError, IndexError, TypeError) as exc:
+                cmds.warning("Tangent Tools: Cycle Match failed on %s: %s" % (curve, exc))
     finally:
         cmds.undoInfo(closeChunk=True)
     return changed
@@ -498,18 +580,13 @@ def set_weighted(weighted):
         cmds.warning("Tangent Tools: nothing selected.")
         return
 
-    errors = 0
-    for t in targets:
-        try:
-            cmds.keyTangent(t, edit=True, weightedTangents=bool(weighted))
-        except Exception:
-            errors += 1
-    if errors:
-        cmds.warning(
-            "Tangent Tools: could not change weighted state on {0} "
-            "target(s). Some curves may already be in the requested mode."
-            .format(errors)
-        )
+    cmds.undoInfo(openChunk=True, chunkName="atkWeightedTangents")
+    try:
+        cmds.keyTangent(targets, edit=True, animation="objects", weightedTangents=bool(weighted))
+    except RuntimeError as exc:
+        cmds.warning("Tangent Tools: changing weighted tangents failed: %s" % exc)
+    finally:
+        cmds.undoInfo(closeChunk=True)
 
 
 # ---------------------------------------------------------------------------
