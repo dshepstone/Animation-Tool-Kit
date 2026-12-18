@@ -110,6 +110,35 @@ def main():
     spec = importlib.util.spec_from_file_location("atk_frame_shift_test", path)
     frame_tool = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(frame_tool)
+    attr = c.store.node() + "." + ticks.ATTR
+    cmds.setAttr(attr, lock=True)
+    try:
+        c.apply("Current frame", kind="Secondary Breakdown")
+    except RuntimeError:
+        pass
+    else:
+        raise AssertionError("Locked store accepted an edit")
+    assert not cmds.keyframe(curve, q=True, breakdown=True)
+    cmds.setAttr(attr, lock=False)
+    c.apply("Current frame", kind="Secondary Breakdown")
+    assert cmds.keyframe(curve, q=True, breakdown=True) == [10.0]
+    assert labels(c)[10] == "Secondary Breakdown"
+    cmds.undo()
+    assert labels(c)[10] == "Extreme"
+    print("PASS: locked store and secondary breakdown", flush=True)
+
+    cmds.select("tickTest")
+    for t in (1, 5, 10, 15):
+        cmds.setKeyframe("tickTest.translateY", time=t, value=t)
+    frame_tool._time_slider_range = lambda: (1, 11)
+    for amount, expected in [(2, [1, 3, 5, 10]), (8, [1, 9, 17, 22])]:
+        assert frame_tool.ripple_spacing_on_selected_keys(amount, 1) == (True, True)
+        for channel in ("translateX", "translateY"):
+            assert cmds.keyframe("tickTest." + channel, q=True, timeChange=True) == expected
+        assert labels(c) == {expected[1]: "Key", expected[2]: "Extreme"}
+        cmds.undo()
+        assert labels(c) == {5: "Key", 10: "Extreme"}
+    print("PASS: multi-curve ripple spacing and Undo", flush=True)
     cmds.currentTime(4)
     assert frame_tool.shift_keys([curve], 3, False)
     assert labels(c) == {8: "Key", 13: "Extreme"}, labels(c)
@@ -124,22 +153,22 @@ def main():
     c, curve = setup()
     frame_tool.get_time_range = lambda enabled: (5.0, 10.0)
     assert frame_tool.shift_keys([curve], 2, True)
-    # The existing ranged tool applies its range shift and then its downstream
-    # ripple as separate edits. Labels must follow the actual resulting keys.
-    assert labels(c) == {7: "Key", 14: "Extreme"}, labels(c)
+    # Crossing the range end must not shift a second time.
+    assert cmds.keyframe(curve, q=True, timeChange=True) == [1, 7, 12, 17]
+    assert labels(c) == {7: "Key", 12: "Extreme"}, labels(c)
     cmds.undo()
     assert labels(c) == {5: "Key", 10: "Extreme"}
     cmds.redo()
-    assert labels(c) == {7: "Key", 14: "Extreme"}, labels(c)
+    assert labels(c) == {7: "Key", 12: "Extreme"}, labels(c)
     # Annotation edits and key edits must undo together in the right order.
     cmds.currentTime(7)
     c.apply("Current frame", kind="Breakdown")
-    assert labels(c) == {7: "Breakdown", 14: "Extreme"}, labels(c)
+    assert labels(c) == {7: "Breakdown", 12: "Extreme"}, labels(c)
     cmds.undo()
-    assert labels(c) == {7: "Key", 14: "Extreme"}, labels(c)
+    assert labels(c) == {7: "Key", 12: "Extreme"}, labels(c)
     # Scripted currentTime is itself undoable in Maya; undo that native step.
     cmds.undo()
-    assert labels(c) == {7: "Key", 14: "Extreme"}, labels(c)
+    assert labels(c) == {7: "Key", 12: "Extreme"}, labels(c)
     cmds.undo()
     assert labels(c) == {5: "Key", 10: "Extreme"}, labels(c)
     print("PASS: ranged ripple shifts and interleaved annotation/key edit Undo", flush=True)
@@ -188,6 +217,15 @@ def main():
     assert c.store.read() == {}
     assert ticks.clear_all_marks() == 0
     print("PASS: scene-wide clear across unselected controls, Undo/Redo and unchanged keys", flush=True)
+
+    c, curve = setup()
+    other = cmds.duplicate(c.store.node())[0]
+    assert len(ticks.merge_stores()) == 2
+    ticks.merge_stores(apply=True)
+    assert len(c.store.nodes()) == 1 and len(c.store.read()) == 2
+    assert cmds.objExists(other + "." + ticks.ATTR + "Backup") or len(
+        cmds.ls("*." + ticks.ATTR + "Backup")) == 1
+    print("PASS: duplicate store merge with backup", flush=True)
 
     callbacks = len(tracker.callbacks)
     assert callbacks > 0

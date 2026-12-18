@@ -3,6 +3,7 @@ import os
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 import sys
 import tempfile
+from unittest.mock import patch
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] /
@@ -107,6 +108,11 @@ def main():
     app.processEvents()
     assert c.store.read()[identity]["kind"] == "Key"
     assert bar.overlay.marks
+    with patch.object(c, "visible_marks", side_effect=RuntimeError("temporary failure")):
+        bar.refresh()
+        assert not bar.overlay.marks
+    bar.refresh()
+    assert bar.overlay.marks
     image = bar.overlay.grab().toImage()
     tick_x = round(ticks.frame_x(5, 1, 24, bar.overlay.width()))
     assert image.pixelColor(tick_x, 20).name() == "#ef6464"
@@ -139,7 +145,8 @@ def main():
     assert bar.overlay.isHidden()
     bar.show_marks_checkbox.setChecked(True)
     assert not bar.overlay.isHidden()
-    next(b for b in bar.findChildren(QtWidgets.QPushButton) if b.text() == "Clear All Marks").click()
+    with patch.object(ticks, "_confirm_clear", return_value=True):
+        next(b for b in bar.findChildren(QtWidgets.QPushButton) if b.text() == "Clear All Marks").click()
     assert c.store.read() == {} and bar.overlay.marks == {}
     cmds.undo()
     bar.refresh()
@@ -149,7 +156,6 @@ def main():
     app.processEvents()
     print("PASS: real Qt click, overlay paint, resize, close and timer cleanup")
 
-    from unittest.mock import patch
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
     from atk_toolbar import atk_toolbar as toolbar
     tool = next(t for t in toolbar.atk_loader.TOOL_REGISTRY if t["id"] == "timeline_ticks")
@@ -175,7 +181,7 @@ def main():
         assert arrow.popupMode() == QtWidgets.QToolButton.InstantPopup
         actions = {a.text(): a for a in arrow.menu().actions()}
         for label in ("Colour Yellow", "Colour Red", "Colour Blue", "Mark as Key", "Mark as Extreme",
-                      "Mark as Breakdown", "Mark as Inbetween", "Clear Tick Annotations",
+                      "Mark as Breakdown", "Mark as Secondary Breakdown", "Colour Cyan", "Mark as Inbetween", "Clear Tick Annotations",
                       "Clear All Marks", "Hide Coloured Marks", "Show Coloured Marks"):
             assert label in actions
         actions["Colour Blue"].trigger()

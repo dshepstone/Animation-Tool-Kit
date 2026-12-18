@@ -16,14 +16,18 @@ def follow_edits(marks, events, removed, key_times, restoring=False):
     """
     marks = dict(marks)
     pending = []
+    sources, destinations = set(), set()
 
     def identity(uuid, time):
         return uuid + "@" + time
 
     def commit_moves():
-        previous = dict(marks)
+        if not pending:
+            return
+        previous = {}
         for uuid, old, new in pending:
-            marks.pop(identity(uuid, old), None)
+            key = identity(uuid, old)
+            previous[key] = marks.pop(key, None)
             key_times.setdefault(uuid, set()).discard(old)
         for uuid, old, new in pending:
             label = previous.get(identity(uuid, old))
@@ -31,29 +35,35 @@ def follow_edits(marks, events, removed, key_times, restoring=False):
                 marks[identity(uuid, new)] = label
             key_times.setdefault(uuid, set()).add(new)
         pending.clear()
+        sources.clear()
+        destinations.clear()
 
     for operation, uuid, old, new in events:
         if operation == "move":
             if old == new:
                 continue
-            duplicate = any(u == uuid and o == old for u, o, n in pending)
-            chained = (old not in key_times.get(uuid, set()) and
-                       any(u == uuid and n == old for u, o, n in pending))
-            if duplicate or chained:
+            source = (uuid, old)
+            if source in sources or (source in destinations and old not in key_times.get(uuid, ())):
                 commit_moves()
+            sources.add(source)
+            destinations.add((uuid, new))
             pending.append((uuid, old, new))
             continue
         commit_moves()
         token = old if operation == "remove" else new
         key = identity(uuid, token)
         if operation == "remove":
-            removed.setdefault(key, []).append(marks.pop(key, None))
+            label = marks.pop(key, None)
+            if label is not None or removed.get(key):
+                removed.setdefault(key, []).append(label)
             key_times.setdefault(uuid, set()).discard(token)
         elif operation == "add":
             # A newly created key never inherits a deleted key's old label.
             if restoring and removed.get(key):
                 marks.pop(key, None)
                 label = removed[key].pop()
+                if not removed[key]:
+                    del removed[key]
                 if label is not None:
                     marks[key] = label
             elif not restoring:
@@ -70,6 +80,7 @@ class KeyTracker:
         self.om, self.oma = om, oma
         self.store, self.cmds = store, cmds
         self.callbacks = []
+        self.revision = 0
         self.removed = {}
         self.deleted_curves = {}
         self.key_times = {}
@@ -98,12 +109,21 @@ class KeyTracker:
         obj = self.om.MObject()
         selection.getDependNode(0, obj)
         plug = self.om.MFnDependencyNode(obj).findPlug("atkTimelineTicks", False)
+        self.invalidate()
         plug.setString(json.dumps({"version": 1, "marks": marks}, sort_keys=True))
+
+    def invalidate(self, *args):
+        self.revision += 1
 
     def capture(self):
         """Snapshot all keys on annotated curves, including unselected curves."""
-        for identity in self.store.read():
-            uuid = identity.split("@", 1)[0]
+        self.invalidate()
+        active = {key.split("@", 1)[0] for key in self.store.read()}
+        # Undo of the last deleted mark still requires its curve snapshot.
+        retained = {key.split("@", 1)[0] for key in self.removed}
+        for uuid in self.key_times.keys() - active - retained:
+            del self.key_times[uuid]
+        for uuid in active:
             if uuid in self.key_times:
                 continue
             nodes = self.cmds.ls(uuid) or []
@@ -119,6 +139,11 @@ class KeyTracker:
         om, oma = self.om, self.oma
         try:
             self.callbacks.append(oma.MAnimMessage.addAnimKeyframeEditedCallback(self._edited))
+            from maya.api.OpenMaya import MEventMessage
+            events = MEventMessage.getEventNames()
+            for event in ("SelectionChanged", "playbackRangeChanged", "timeUnitChanged"):
+                if event in events:
+                    self.callbacks.append(om.MEventMessage.addEventCallback(event, self.invalidate))
             self.callbacks.append(om.MEventMessage.addEventCallback("Undo", self._undo_redo))
             self.callbacks.append(om.MEventMessage.addEventCallback("Redo", self._undo_redo))
             self.callbacks.append(om.MDGMessage.addNodeRemovedCallback(self._node_removed, "animCurve"))
@@ -150,6 +175,9 @@ class KeyTracker:
         self.restoring = True
         try:
             self.flush()
+            self.capture()
+        except Exception as exc:
+            self._warning(exc)
         finally:
             self.restoring = False
 
@@ -173,9 +201,6 @@ class KeyTracker:
             return
         self._busy = True
         try:
-            marks = self.store.read()
-            if not marks and not self.key_times:
-                return
             events = []
             for index in range(deltas.length()):
                 obj = deltas[index]
@@ -205,6 +230,9 @@ class KeyTracker:
                     operation = "remove" if change.deltaType() == change.kRemoved else "add"
                     events.extend((operation, uuid, self.token(times[i]), self.token(times[i]))
                                   for i in range(times.length()))
+            if not events:
+                return
+            marks = self.store.read()
             updated = follow_edits(marks, events, self.removed, self.key_times, self.restoring)
             if updated != marks:
                 self._write(updated)
